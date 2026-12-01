@@ -62,7 +62,7 @@ export function settings(p: Prefs, back: string) {
   return panel(
     "SYSTEM SETTINGS",
     "游戏设置",
-    `<form id="settings"><div class="formgrid">${num("sensitivity", "鼠标灵敏度", p.sensitivity, 0.1, 5, 0.1)}${num("fov", "视野 FOV", p.fov, 55, 110)}${num("volume", "主音量 %", p.volume, 0, 100)}${num("sfx", "音效音量 %", p.sfx, 0, 100)}${select("quality", "画质", quality, p.quality)}${select("shadow", "阴影", { off: "关闭", ...quality }, p.shadow)}${num("distance", "视距（米）", p.distance, 200, 1600)}${num("scale", "渲染比例", p.scale, 0.5, 1.5, 0.1)}</div><div class="checks">${check("fps", "显示帧率", p.fps)}</div><details><summary>自定义键位</summary><div class="keygrid">${Object.entries(
+    `<form id="settings"><div class="formgrid">${num("sensitivity", "视角灵敏度", p.sensitivity, 0.1, 5, 0.1)}${num("fov", "视野 FOV", p.fov, 55, 110)}${num("volume", "主音量 %", p.volume, 0, 100)}${num("sfx", "音效音量 %", p.sfx, 0, 100)}${select("quality", "画质", quality, p.quality)}${select("shadow", "阴影", { off: "关闭", ...quality }, p.shadow)}${num("distance", "视距（米）", p.distance, 200, 1600)}${num("scale", "渲染比例", p.scale, 0.5, 1.5, 0.1)}</div><div class="checks">${check("fps", "显示帧率", p.fps)}</div><details><summary>自定义键位</summary><div class="keygrid">${Object.entries(
       keyNames,
     )
       .map(
@@ -79,7 +79,7 @@ export function guide(p: Prefs) {
   return panel(
     "FIELD MANUAL",
     "操作手册",
-    `<p>进入据点范围即可参与占领。双方同时在场时进度暂停。全面征服需控制五个据点并保持 15 秒，限时争夺以结束时的据点数决定胜负。靠近己方补给箱按交互键补给，按配装键选择武器。</p><div class="keygrid">${Object.entries(
+    `<p>进入据点范围即可参与占领。双方同时在场时进度暂停。全面征服需控制五个据点并保持 15 秒，限时争夺以结束时的据点数决定胜负。靠近己方补给箱按交互键补给，按配装键选择武器。</p><p>触屏操作使用左侧摇杆移动，在屏幕右半侧空白处拖动视角。飞行时，「跳跃」和「蹲伏」会切换成「上升」和「下降」。</p><div class="keygrid">${Object.entries(
       keyNames,
     )
       .map(

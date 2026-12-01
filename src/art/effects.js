@@ -109,7 +109,7 @@ export class Effects {
     const dx = (toX - x) / length;
     const dy = (toY - y) / length;
     const dz = (toZ - z) / length;
-    const shell = weapon === "tank" || weapon === "mortar";
+    const shell = ["tank", "mortar", "rocket", "airstrike"].includes(weapon);
     if (!shell) {
       if (this.history.length >= CAPACITY) this.history.shift();
       this.history.push({

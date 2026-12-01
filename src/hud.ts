@@ -32,6 +32,7 @@ export function refreshHud(
   feed: string[],
   hit: number,
   hurt: number,
+  thirdPerson: boolean,
 ) {
   const p = s.player,
     t = p.tankId != null ? s.tanks.find((v: any) => v.id === p.tankId) : null;
@@ -50,6 +51,7 @@ export function refreshHud(
         (s.holdTeam
           ? teamName(s.holdTeam) + " " + Math.floor(s.holdTime) + "/15"
           : clock(s.elapsed));
+  const air = s.airSupport.active;
   const weapon = t
     ? "坦克主炮"
     : p.facilityId
@@ -58,8 +60,25 @@ export function refreshHud(
         : "固定机枪"
       : weapons[p.weapon as keyof typeof weapons] || p.weapon;
   el("load").innerHTML =
-    `<label>${esc(weapon)}　/　${teamName(p.team)}</label><strong>${t ? t.ammo : p.ammo}</strong><small> / ${t ? "装甲" : p.reserve}</small><div>${(t?.reloading || p.reloading) > 0 ? "装填中　" : ""}生命 ${Math.ceil(t?.hp ?? p.hp)}　·　手雷 ${p.grenades}</div><div class="health"><i style="width:${Math.min(100, Math.max(0, t ? (100 * t.hp) / t.maxHp : p.hp))}%"></i></div>`;
-  el("scope").hidden = !(p.ads && p.weapon === "sniper" && !t);
+    `<label>${esc(weapon)}　/　${teamName(p.team)}</label><strong>${t ? t.ammo : p.ammo}</strong><small> / ${t ? "装甲" : p.reserve}</small><div>${(t?.reloading || p.reloading) > 0 ? "装填中　" : ""}${t ? `装甲 ${Math.ceil(t.hp)} / ${t.maxHp}　·　驾驶员生命 ${Math.ceil(p.hp)}` : `生命 ${Math.ceil(p.hp)}　·　手雷 ${p.grenades}`}</div><div class="health"><i style="width:${Math.min(100, Math.max(0, t ? (100 * t.hp) / t.maxHp : p.hp))}%"></i></div>`;
+  if (air) {
+    const drone = air.kind === "drone";
+    const cooldown = Math.ceil(
+      Math.max(0, s.airSupport.missileReadyAt - s.time),
+    );
+    const status = drone
+      ? `电量 ${Math.ceil(air.batteryUntil - s.time)} 秒　·　${cooldown ? `导弹冷却 ${cooldown} 秒` : "爆炸半径 65 米"}`
+      : "火箭弹";
+    el("load").innerHTML =
+      `<label>${drone ? "无人机遥控" : "武装直升机"}</label><strong>${drone ? s.airSupport.missiles : air.shots}</strong><small> / ${status}</small><div>${drone ? "地面操作者" : "驾驶员"}生命 ${Math.ceil(p.hp)}　·　${drone ? "机体" : "装甲"} ${Math.ceil(air.hp)} / ${air.maxHp}</div><div class="health"><i style="width:${(100 * air.hp) / air.maxHp}%"></i></div>`;
+  }
+  el("scope").hidden = !(
+    p.ads &&
+    p.weapon === "sniper" &&
+    !t &&
+    !air &&
+    !thirdPerson
+  );
   el("hit").hidden = performance.now() > hit;
   el("hurt").hidden = performance.now() > hurt;
   el("feed").innerHTML = feed.map((x) => "<div>" + esc(x) + "</div>").join("");

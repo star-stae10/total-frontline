@@ -41,7 +41,7 @@ function createTank(battle, location, station, team, yaw) {
   return {
     id: `tank-${station}`,
     ...(position ?? { ...location, y: heightAt(location.x, location.z) }),
-    home: location,
+    home: position ?? location,
     station,
     team,
     yaw,
@@ -129,11 +129,15 @@ export function destroyTank(battle, tank, attacker) {
   tank.ammo = 0;
   tank.reloading = 0;
   tank.respawnAt = battle.time + TANK.respawn;
-  tank.driverId = null;
-  if (driver) {
-    driver.tankId = null;
-    driver.protectedUntil = 0;
-    damage(battle, driver, driver.hp, attacker, "tank");
+  if (driver?.isPlayer) {
+    if (!leaveTank(battle, driver)) leaveTank(battle, driver, false);
+  } else {
+    tank.driverId = null;
+    if (driver) {
+      driver.tankId = null;
+      driver.protectedUntil = 0;
+      damage(battle, driver, driver.hp, attacker, "tank");
+    }
   }
   battle.emit("tank-destroyed", tank, {
     sourceId: attacker?.id,
@@ -162,7 +166,7 @@ export function updateTanks(battle, dt) {
         TANK.radius,
         true,
       );
-      if (!position) {
+      if (!position || distanceSquared(position, tank.home) > 0) {
         tank.respawnAt = battle.time + 1;
         continue;
       }

@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { MAP, heightAt } from "./map.js";
+import { groundRay } from "./logic/spatial.js";
 import { buildTerrain, lighting, visibleHeight } from "./art/terrain.js";
 import { buildScenery } from "./art/scenery.js";
 import {
   makeForces,
+  makeHelicopter,
   makeTankPreview,
   makeViewmodels,
   TEAM_COLORS,
@@ -116,7 +118,72 @@ function makeFacility(scene, info) {
   const metal = 0x343e39;
   const fabric = 0xa99b76;
   let badge;
-  if (kind === "supply") {
+  const rotors = [];
+  if (kind === "helicopter") {
+    const helicopter = makeHelicopter(info.team);
+    symbol.add(helicopter.group);
+    scene.add(group);
+    return { group, symbol, rotors, helicopter };
+  }
+  if (kind === "drone-airframe") {
+    const shell = 0x394a51;
+    const carbon = 0x212a2e;
+    block(symbol, shell, 0.58, 0.23, 0.9, 0, 0.04, 0);
+    block(symbol, 0x71848a, 0.44, 0.1, 0.53, 0, 0.2, 0.03);
+    block(symbol, carbon, 0.4, 0.115, 0.45, 0, -0.11, 0.14);
+    block(symbol, 0x181e22, 0.25, 0.19, 0.22, 0, -0.12, -0.42);
+    cylinder(symbol, 0x597f8c, [0, -0.12, -0.53], [0, -0.12, -0.58], 0.07, 12);
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        const x = side * 0.56;
+        const z = end * 0.47;
+        cylinder(
+          symbol,
+          carbon,
+          [side * 0.16, 0.04, end * 0.14],
+          [x, 0.08, z],
+          0.05,
+        );
+        cylinder(symbol, shell, [x, 0.02, z], [x, 0.19, z], 0.095, 10);
+        const rotor = new THREE.Group();
+        rotor.position.set(x, 0.21, z);
+        block(rotor, carbon, 0.59, 0.019, 0.056, 0, 0, 0);
+        block(rotor, carbon, 0.056, 0.019, 0.59, 0, 0, 0);
+        symbol.add(rotor);
+        rotors.push(rotor);
+      }
+      cylinder(
+        symbol,
+        carbon,
+        [side * 0.22, -0.06, 0.12],
+        [side * 0.34, -0.23, 0.12],
+        0.026,
+      );
+      cylinder(
+        symbol,
+        carbon,
+        [side * 0.34, -0.23, -0.18],
+        [side * 0.34, -0.23, 0.38],
+        0.026,
+      );
+      block(
+        symbol,
+        side < 0 ? 0xec6856 : 0x66e2b2,
+        0.078,
+        0.048,
+        0.075,
+        side * 0.35,
+        0.08,
+        0.4,
+      );
+    }
+    badge = block(symbol, 0xffffff, 0.3, 0.018, 0.2, 0, 0.26, 0.06);
+  } else if (kind === "drone") {
+    block(group, metal, 1.8, 1.1, 0.9, 0, 0.57, 0);
+    block(group, 0x759f94, 1.15, 0.55, 0.09, 0, 1.07, 0.47);
+    cylinder(group, metal, [0.75, 1.02, 0], [0.79, 1.95, 0], 0.045);
+    badge = block(group, 0xffffff, 0.7, 0.19, 0.05, 0, 0.51, 0.49);
+  } else if (kind === "supply") {
     block(group, 0x6e6853, 2.28, 0.23, 1.83, 0, 0.12, 0);
     block(group, green, 2.04, 0.73, 1.48, 0, 0.64, 0);
     block(group, metal, 2.12, 0.15, 1.55, 0, 1.04, 0);
@@ -147,7 +214,7 @@ function makeFacility(scene, info) {
     }
   }
   scene.add(group);
-  return { group, symbol, badge };
+  return { group, symbol, badge, rotors };
 }
 
 function makeProjectileMesh(scene, type, size) {
@@ -341,6 +408,31 @@ export class View {
     } else {
       camera.position.set(state.x ?? 0, state.y ?? 5, state.z ?? 0);
       camera.rotation.set(state.pitch ?? 0, state.yaw ?? 0, 0, "YXZ");
+      if (state.thirdPerson) {
+        const eye = camera.position.clone();
+        const forward = camera.getWorldDirection(new THREE.Vector3());
+        const yaw = state.yaw ?? 0;
+        const helicopter = state.air === "helicopter";
+        const chase = helicopter
+          ? 11.5
+          : state.tankId
+            ? 9
+            : state.air
+              ? 4.2
+              : 3.8;
+        const side = helicopter ? 1.4 : state.air || state.tankId ? 0 : 0.78;
+        const offset = new THREE.Vector3(
+          Math.sin(yaw) * chase + Math.cos(yaw) * side,
+          state.air ? chase * 0.32 : 1.2,
+          Math.cos(yaw) * chase - Math.sin(yaw) * side,
+        );
+        const distance = offset.length();
+        offset.divideScalar(distance);
+        const clear = groundRay(eye, offset, distance);
+        camera.position.addScaledVector(offset, Math.max(0, clear - 0.22));
+        const aim = groundRay(eye, forward, 155);
+        camera.lookAt(eye.addScaledVector(forward, Math.max(0.24, aim)));
+      }
     }
     camera.updateMatrixWorld();
     this.terrain.sky.position.copy(camera.position);
@@ -378,7 +470,7 @@ export class View {
     mesh.setMatrixAt(index, this.scratch.matrix);
   }
 
-  animateForces(sim) {
+  animateForces(sim, state) {
     const limit = Math.min(
       this.renderDistance,
       this.quality === "low" ? 305 : 500,
@@ -391,7 +483,9 @@ export class View {
     }
     for (const soldier of sim?.soldiers ?? []) {
       if (
-        soldier === sim.player ||
+        (soldier === sim.player &&
+          (state.air === "helicopter" ||
+            (!state.thirdPerson && state.air !== "drone"))) ||
         soldier.hp <= 0 ||
         soldier.tankId ||
         !visible(soldier)
@@ -499,7 +593,7 @@ export class View {
     }
   }
 
-  animateFacilities(sim) {
+  animateFacilities(sim, state) {
     if (sim !== this.lastSim) {
       for (const { group } of this.facilities.values()) {
         this.scene.remove(group);
@@ -508,16 +602,52 @@ export class View {
       this.facilities.clear();
       this.lastSim = sim;
     }
-    for (const info of sim?.facilities ?? []) {
+    const air = sim?.airSupport;
+    const flight = air?.active;
+    const piloting = flight?.kind === "helicopter";
+    const remote = flight?.kind === "drone";
+    const facilities = air
+      ? [
+          ...sim.facilities,
+          piloting
+            ? { ...flight, y: flight.y - 1.5, inUse: !state.thirdPerson }
+            : air.helicopter,
+          air.drone,
+          {
+            ...(remote ? flight : air.drone),
+            id: "drone-airframe",
+            kind: "drone-airframe",
+            y: remote ? flight.y : air.drone.y + 1.29,
+            inUse: remote && !state.thirdPerson,
+            readyAt: remote ? 0 : air.droneReadyAt,
+          },
+        ]
+      : [];
+    for (const info of facilities) {
       if (!this.facilities.has(info.id))
         this.facilities.set(info.id, makeFacility(this.scene, info));
-      const { group, symbol, badge } = this.facilities.get(info.id);
+      const { group, symbol, badge, rotors, helicopter } = this.facilities.get(
+        info.id,
+      );
+      group.visible = !info.inUse && !(info.readyAt > sim.time);
       group.position.set(info.x, info.y ?? heightAt(info.x, info.z), info.z);
       const driver =
         info.driverId &&
         sim.soldiers.find((soldier) => soldier.id === info.driverId);
       symbol.rotation.y = driver?.yaw ?? info.yaw ?? 0;
-      badge.material.color.setHex(TEAM_COLORS[info.team ?? "neutral"]);
+      for (const [index, rotor] of rotors.entries())
+        rotor.rotation.y = remote
+          ? this.elapsed * 46 * (index % 2 ? 1 : -1)
+          : Math.PI / 5;
+      if (helicopter) {
+        helicopter.mainRotor.rotation.y = piloting
+          ? this.elapsed * 17
+          : Math.PI / 7;
+        helicopter.tailRotor.rotation.x = piloting
+          ? -this.elapsed * 37
+          : Math.PI / 5;
+      }
+      badge?.material.color.setHex(TEAM_COLORS[info.team ?? "neutral"]);
     }
     for (const [key, mesh] of Object.entries(this.projectiles)) {
       mesh.count = 0;
@@ -561,13 +691,14 @@ export class View {
     const optics = this.optics;
     const selected = state.weapon ?? sim?.player?.weapon ?? "rifle";
     const mounted =
-      state.tankId || sim?.player?.tankId || selected === "mortar";
+      state.air || state.tankId || sim?.player?.tankId || selected === "mortar";
     const ads = Boolean(state.ads);
     const active = Boolean(
       sim &&
       !state.menu &&
       sim.player?.hp > 0 &&
       !mounted &&
+      !state.thirdPerson &&
       !(ads && selected === "sniper"),
     );
     for (const [key, { mesh }] of Object.entries(this.viewmodels))
@@ -660,8 +791,8 @@ export class View {
       );
     }
     this.terrain.water.material.uniforms.time.value = this.elapsed;
-    this.animateForces(menu ? null : sim);
-    this.animateFacilities(menu ? null : sim);
+    this.animateForces(menu ? null : sim, cameraState);
+    this.animateFacilities(menu ? null : sim, cameraState);
     const flash = this.effects.update(menu ? null : sim, cameraState, dt);
     const showWeapon = this.animateWeapon(
       sim,

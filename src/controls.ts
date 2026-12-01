@@ -1,5 +1,7 @@
 import type { Prefs } from "./menu";
+import { TouchInput } from "./touch";
 export class Controls {
+  readonly touch: TouchInput;
   keys = new Set<string>();
   taps = new Set<string>();
   yaw = 0;
@@ -14,6 +16,16 @@ export class Controls {
     private gameplay: () => boolean,
     private command: (key: string, down: boolean) => void,
   ) {
+    this.touch = new TouchInput(
+      canvas,
+      active,
+      gameplay,
+      (key) => {
+        this.taps.add(key);
+        this.command(key, true);
+      },
+      (x, y) => this.turn(x, y, 0.004),
+    );
     window.addEventListener("mousemove", (e) => {
       if (
         !this.active() ||
@@ -21,12 +33,7 @@ export class Controls {
         document.pointerLockElement !== canvas
       )
         return;
-      const factor = 0.002 * this.prefs().sensitivity * (this.ads ? 0.55 : 1);
-      this.yaw -= e.movementX * factor;
-      this.pitch = Math.max(
-        -1.42,
-        Math.min(1.42, this.pitch - e.movementY * factor),
-      );
+      this.turn(e.movementX, e.movementY, 0.002);
     });
     window.addEventListener("keydown", (e) => {
       if (!this.active()) return;
@@ -48,7 +55,7 @@ export class Controls {
       }
     });
     canvas.addEventListener("mousedown", (e) => {
-      if (!this.active() || !this.gameplay()) return;
+      if (!this.active() || !this.gameplay() || this.touch.enabled) return;
       if (document.pointerLockElement !== canvas) {
         this.lock();
         return;
@@ -75,10 +82,29 @@ export class Controls {
       { passive: false },
     );
   }
+  held(key: string) {
+    return this.keys.has(key) || this.touch.pressed.has(key);
+  }
+  get moving() {
+    return (
+      this.touch.forward !== 0 ||
+      this.touch.right !== 0 ||
+      ["forward", "left", "back", "right"].some((key) => this.keys.has(key))
+    );
+  }
+  private turn(x: number, y: number, speed: number) {
+    const factor =
+      speed *
+      this.prefs().sensitivity *
+      (this.ads || this.held("aim") ? 0.55 : 1);
+    this.yaw -= x * factor;
+    this.pitch = Math.max(-1.42, Math.min(1.42, this.pitch - y * factor));
+  }
   action(code: string) {
     return Object.entries(this.prefs().keys).find(([, v]) => v === code)?.[0];
   }
   lock() {
+    if (this.touch.enabled) return;
     try {
       const result = this.canvas.requestPointerLock();
       result?.catch(() => this.command("lockFailed", true));
@@ -87,6 +113,7 @@ export class Controls {
     }
   }
   clear() {
+    this.touch.clear();
     this.keys.clear();
     this.taps.clear();
     this.fire = false;
@@ -94,10 +121,10 @@ export class Controls {
     this.wheelSlot = 0;
   }
   sample() {
-    const is = (k: string) => this.keys.has(k),
+    const is = (k: string) => this.held(k),
       tap = (k: string) => this.taps.has(k);
-    const f = Number(is("forward")) - Number(is("back")),
-      r = Number(is("right")) - Number(is("left")),
+    const f = Number(is("forward")) - Number(is("back")) + this.touch.forward,
+      r = Number(is("right")) - Number(is("left")) + this.touch.right,
       n = Math.max(1, Math.hypot(f, r));
     const input = {
       moveX: (Math.cos(this.yaw) * r - Math.sin(this.yaw) * f) / n,
@@ -107,8 +134,9 @@ export class Controls {
       sprint: is("sprint"),
       crouch: is("crouch"),
       jump: tap("jump"),
-      shoot: this.fire || tap("shoot"),
-      ads: this.ads,
+      ascend: is("jump"),
+      shoot: this.fire || is("shoot") || tap("shoot"),
+      ads: this.ads || is("aim"),
       reload: tap("reload"),
       interact: tap("interact"),
       grenade: tap("grenade"),

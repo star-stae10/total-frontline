@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Battle, FIXED_STEP, WEAPONS } from "../src/sim.js";
+import { updateAI } from "../src/logic/ai.js";
+import { blast, shootSoldier } from "../src/logic/combat.js";
 import { MAP, heightAt } from "../src/map.js";
 import { aimYaw, distanceSquared } from "../src/logic/config.js";
 
@@ -218,17 +220,25 @@ test("15 坦克被摧毁处理乘员、弹药和同一车位重生", () => {
   const b = still({ tanks: true });
   const tank = boardTank(b);
   const initialCount = b.tanks.length;
+  const { x, z } = tank.home;
+  tank.x += 14;
+  b.damage(b.player, 30, null);
+  assert.equal(tank.hp, tank.maxHp - 30);
+  assert.equal(b.player.hp, 100);
   b.damage(tank, tank.hp, null);
   assert.equal(tank.driverId, null);
   assert.equal(tank.ammo, 0);
   assert.equal(tank.hp, 0);
   assert.equal(b.player.tankId, null);
-  assert.equal(b.player.hp, 0);
+  assert.equal(b.player.hp, 100);
   assert.equal(count(b, "tank-destroyed"), 1);
+  b.damage(b.player, 30, null);
+  assert.equal(b.player.hp, 70);
   b.step(25);
   assert.equal(b.tanks.length, initialCount);
   assert.equal(tank.hp, tank.maxHp);
   assert.equal(tank.ammo, tank.maxAmmo);
+  assert.deepEqual([tank.x, tank.z], [x, z]);
 });
 
 test("16 新 Battle 重建本局资源和统计", () => {
@@ -356,4 +366,124 @@ test("手雷延迟引爆，扣除单枚库存并伤害附近敌人", () => {
   assert.equal(b.grenades.length, 0);
   assert.ok(b.soldiers[1].hp < 100);
   assert.equal(count(b, "explosion"), 1);
+});
+
+test("玩家直升机可以起飞和着陆，飞行中不能离机", () => {
+  const b = still();
+  const { helicopter } = b.airSupport;
+  snap(b.player, helicopter);
+  b.step(0.3);
+  b.step(0.5, { interact: true, ascend: true, moveX: 1 });
+  const craft = b.airSupport.active;
+  assert.equal(craft.kind, "helicopter");
+  assert.ok(craft.x > helicopter.x);
+  b.step(FIXED_STEP);
+  b.step(FIXED_STEP, { interact: true });
+  assert.equal(b.airSupport.active, craft);
+  b.step(FIXED_STEP, { pitch: -1.4, shoot: true });
+  assert.equal(craft.shots, 11);
+  b.step(0.8);
+  b.step(1, { crouch: true });
+  b.step(FIXED_STEP, { interact: true });
+  assert.equal(b.airSupport.active, null);
+  assert.equal(helicopter.shots, 11);
+  assert.equal(helicopter.x, craft.x);
+});
+
+test("无人机遥控时士兵留在原地，导弹延迟命中且冷却跨架次保留", () => {
+  const b = still({ red: 1, friendlyFire: false });
+  snap(b.player, b.airSupport.drone);
+  const original = { x: b.player.x, z: b.player.z };
+  b.step(0.3);
+  b.step(2.5, { interact: true, moveX: 1, ascend: true });
+  assert.equal(b.airSupport.active.kind, "drone");
+  assert.equal(b.player.x, original.x);
+  assert.equal(b.player.z, original.z);
+  b.step(FIXED_STEP, { shoot: true, pitch: -1.4 });
+  const missile = b.shells.find((shell) => shell.weapon === "airstrike");
+  assert.equal(missile.blastRadius, 65);
+  assert.equal(b.airSupport.missiles, 1);
+  const enemy = b.soldiers[1];
+  snap(enemy, missile.to);
+  b.step(FIXED_STEP);
+  b.step(FIXED_STEP, { interact: true, shoot: true, pitch: -1.4 });
+  assert.equal(b.airSupport.active, null);
+  assert.equal(enemy.hp, 100);
+  b.step(3.3);
+  assert.equal(enemy.hp, 0);
+  assert.equal(b.player.hp, 100);
+  b.step(12);
+  b.step(FIXED_STEP, { interact: true });
+  assert.equal(b.airSupport.active.kind, "drone");
+  b.step(FIXED_STEP, { shoot: true, pitch: -1.4 });
+  assert.equal(b.airSupport.missiles, 1);
+  b.damage(b.player, 100, null);
+  assert.equal(b.airSupport.active, null);
+});
+
+test("AI 对真人玩家缩短索敌距离，仍能在原距离发现同阵营 AI", () => {
+  const b = still({ blue: 2, red: 1 });
+  const [player, ally, enemy] = b.soldiers;
+  Object.assign(enemy, { x: 0, y: 180, z: 0 });
+  Object.assign(player, { x: 0, y: 180, z: 100 });
+  Object.assign(ally, { x: 0, y: 180, z: 110 });
+  enemy.decisionAt = 0;
+  updateAI(b, enemy, 0);
+  assert.equal(enemy.target, ally);
+
+  Object.assign(enemy, { y: 180, decisionAt: 0 });
+  player.z = 20;
+  updateAI(b, enemy, 0);
+  assert.equal(enemy.target, player);
+});
+
+test("AI 子弹先打直升机装甲，击毁后驾驶员撤离且直升机返回原点", () => {
+  const b = still({ red: 1 });
+  const { helicopter, helicopterHome } = b.airSupport;
+  const enemy = b.soldiers[1];
+  snap(b.player, helicopter);
+  b.step(0.3);
+  b.step(0.5, { interact: true, ascend: true, moveX: 1 });
+  const craft = b.airSupport.active;
+  b.random = () => 0.5;
+  Object.assign(enemy, {
+    x: craft.x,
+    y: craft.y - 1.62,
+    z: craft.z + 10,
+    pitch: 0,
+    yaw: 0,
+  });
+  shootSoldier(b, enemy);
+  assert.ok(craft.hp < craft.maxHp);
+  assert.equal(b.player.hp, 100);
+  blast(b, craft, 20, 500, enemy, "tank");
+  assert.equal(b.airSupport.active, null);
+  assert.equal(b.player.hp, 100);
+  assert.equal(helicopter.x, helicopterHome.x);
+  assert.equal(helicopter.z, helicopterHome.z);
+  b.damage(b.player, 18, enemy);
+  assert.equal(b.player.hp, 82);
+  snap(b.player, helicopter);
+  b.step(24);
+  assert.match(b.player.interaction, /准备中/);
+  b.step(1.1);
+  b.step(FIXED_STEP, { interact: true });
+  assert.equal(b.airSupport.active.hp, craft.maxHp);
+});
+
+test("无人机被击落后遥控结束，替换机从原终端出发", () => {
+  const b = still({ red: 1 });
+  const { drone } = b.airSupport;
+  snap(b.player, drone);
+  b.step(0.3);
+  b.step(0.5, { interact: true, moveX: 1 });
+  const craft = b.airSupport.active;
+  assert.ok(craft.x > drone.x);
+  b.damage(craft, craft.hp, b.soldiers[1]);
+  assert.equal(b.airSupport.active, null);
+  assert.equal(b.player.hp, 100);
+  b.step(12.1);
+  b.step(FIXED_STEP, { interact: true });
+  assert.equal(b.airSupport.active.x, drone.x);
+  assert.equal(b.airSupport.active.hp, craft.maxHp);
 });

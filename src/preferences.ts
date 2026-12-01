@@ -47,6 +47,7 @@ export const keyDefaults = {
   primary: "Digit1",
   secondary: "Digit2",
   supply: "KeyB",
+  camera: "KeyC",
 };
 export const keyNames = {
   forward: "前进",
@@ -65,6 +66,7 @@ export const keyNames = {
   primary: "主武器",
   secondary: "副武器",
   supply: "补给站配装",
+  camera: "切换第一 / 第三人称",
 };
 export const prefDefaults = {
   sensitivity: 1,

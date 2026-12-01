@@ -789,3 +789,204 @@ details {
   opacity: 0.5;
   cursor: wait;
 }
+
+#touch-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  --touch-left: max(12px, env(safe-area-inset-left));
+  --touch-right: max(12px, env(safe-area-inset-right));
+  --touch-top: max(10px, env(safe-area-inset-top));
+  --touch-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.touch-mode #world,
+#touch-controls button,
+.touch-stick {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#touch-controls button,
+.touch-stick {
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch-tools,
+.touch-move,
+.touch-actions {
+  position: absolute;
+  display: grid;
+  gap: 6px;
+}
+.touch-tools {
+  top: var(--touch-top);
+  right: var(--touch-right);
+  grid-auto-flow: column;
+}
+.touch-move {
+  left: var(--touch-left);
+  bottom: var(--touch-bottom);
+  justify-items: start;
+}
+.touch-actions {
+  right: var(--touch-right);
+  bottom: var(--touch-bottom);
+  grid-template-columns: repeat(3, minmax(44px, 1fr));
+}
+#touch-controls[data-overlay]:not([data-overlay=""])
+  :is(.touch-move, .touch-actions, [data-touch="camera"]) {
+  visibility: hidden;
+}
+#touch-controls button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 3px 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #f0f4e8;
+  background: #142720dd;
+  border: 1px solid #a6b7a981;
+  border-radius: 8px;
+}
+#touch-controls button:is(.held, [aria-pressed="true"]) {
+  background: #536452;
+  border-color: #e0cd8a;
+}
+#touch-controls .touch-fire {
+  grid-row: span 2;
+  color: #f8db9b;
+  background: #514127e8;
+  border-color: #dabd78;
+}
+#touch-controls .touch-fire.held {
+  background: #765b33;
+}
+.touch-stick {
+  display: grid;
+  place-items: center;
+  width: clamp(88px, 25vw, 108px);
+  aspect-ratio: 1;
+  border: 1px solid #a1b5a4ad;
+  border-radius: 50%;
+  background: #172922bb;
+}
+.touch-stick i {
+  width: 43%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #aebea0a8;
+  border: 1px solid #eff1d0a1;
+  pointer-events: none;
+}
+.touch-mode .tactical {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  bottom: auto;
+}
+.touch-mode .tactical canvas {
+  width: 68px;
+  height: 68px;
+}
+.touch-mode .tactical div {
+  display: none;
+}
+.touch-mode .loadout {
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(205px + max(12px, env(safe-area-inset-bottom)));
+  max-width: min(46vw, 245px);
+  min-width: 0;
+  font-size: 11px;
+  padding: 5px 7px;
+}
+.touch-mode .loadout strong {
+  font-size: 21px;
+}
+.touch-mode .loadout small {
+  font-size: 11px;
+}
+.touch-mode .feed {
+  top: calc(55px + max(10px, env(safe-area-inset-top)));
+  right: max(12px, env(safe-area-inset-right));
+  max-width: 28vw;
+  padding: 4px 6px;
+  font-size: 10px;
+}
+.touch-mode .interact {
+  width: max-content;
+  max-width: 48vw;
+  bottom: calc(142px + max(12px, env(safe-area-inset-bottom)));
+  padding: 4px 7px;
+  font-size: 12px;
+}
+.touch-mode .floating section {
+  min-width: min(300px, 90vw);
+  max-width: 92vw;
+  max-height: min(77vh, calc(100dvh - 114px));
+  padding: 12px;
+}
+.touch-mode .floating canvas {
+  height: min(56dvh, 78vw, 390px);
+}
+.touch-mode .overlay {
+  grid-template-rows: minmax(0, 1fr);
+  padding: calc(62px + env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+}
+.touch-mode .mast {
+  top: max(12px, env(safe-area-inset-top));
+}
+.touch-mode :is(input, select) {
+  font-size: 16px;
+}
+@media (orientation: portrait) {
+  .touch-mode .touch-tools {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  .touch-mode .tophud {
+    top: calc(54px + max(10px, env(safe-area-inset-top)));
+  }
+  .touch-mode .tactical {
+    top: calc(109px + max(10px, env(safe-area-inset-top)));
+  }
+  .touch-mode .feed {
+    top: calc(109px + max(10px, env(safe-area-inset-top)));
+  }
+  .touch-mode .interact {
+    bottom: calc(205px + max(12px, env(safe-area-inset-bottom)));
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    max-width: 43vw;
+  }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  .touch-mode .loadout {
+    top: calc(83px + max(10px, env(safe-area-inset-top)));
+    bottom: auto;
+  }
+  .touch-mode .feed {
+    top: auto;
+    bottom: 12px;
+    right: auto;
+    left: 30%;
+  }
+  .touch-mode .home {
+    padding-top: 55px;
+  }
+  .touch-mode h1 {
+    font-size: clamp(32px, 12vh, 52px);
+    margin-top: 8px;
+  }
+  .touch-mode h1 span {
+    margin-bottom: 8px;
+  }
+  .touch-mode .hero .actions {
+    margin: 12px 0 7px;
+  }
+  .touch-mode footer {
+    display: none;
+  }
+}

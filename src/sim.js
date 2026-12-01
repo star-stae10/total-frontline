@@ -41,6 +41,14 @@ import {
   updateTanks,
 } from "./logic/vehicles.js";
 
+import {
+  airInteraction,
+  createAirSupport,
+  enterAir,
+  flyAir,
+  leaveAir,
+} from "./logic/air.js";
+
 export { LOADOUTS, WEAPONS };
 export const FIXED_STEP = STEP;
 
@@ -160,6 +168,7 @@ export class Battle {
     this.tanks = [];
     this.tanks = createTanks(this);
     this.facilities = this.createFacilities();
+    this.airSupport = createAirSupport(this, this.options.team);
     this.player = new Soldier(
       this.options.team,
       0,
@@ -368,6 +377,7 @@ export class Battle {
       soldier.hp > 0 &&
       !soldier.tankId &&
       !soldier.facilityId &&
+      !this.airSupport.active &&
       this.facilities.some(
         (item) =>
           item.kind === "supply" &&
@@ -399,6 +409,8 @@ export class Battle {
         kind: "leave-mount",
         label: `E 离开${WEAPONS[soldier.weapon].name}`,
       };
+    const air = airInteraction(this, soldier);
+    if (air) return air;
     const tank = this.tanks.find(
       (item) =>
         item.team === soldier.team &&
@@ -466,6 +478,8 @@ export class Battle {
     const option = this.availableInteraction(soldier);
     if (!option) return;
     const { kind, item } = option;
+    if (kind === "enter-air") enterAir(this, item);
+    if (kind === "leave-air") leaveAir(this);
     if (kind === "tank") enterTank(this, soldier, item);
     if (kind === "leave-tank") this.leaveTank(soldier);
     if (kind === "supply") this.resupply(soldier);
@@ -554,7 +568,13 @@ export class Battle {
       moveX: number(input.moveX, 0, -1, 1),
       moveZ: number(input.moveZ, 0, -1, 1),
     };
+    const wasFlying = Boolean(this.airSupport.active);
     if (actions.interact) this.interact(soldier);
+    if (this.airSupport.active) {
+      flyAir(this, controls, input, actions, { yaw, pitch }, STEP);
+      return;
+    }
+    if (wasFlying) return;
     if (soldier.tankId) {
       const tank =
         driver || this.tanks.find((item) => item.id === soldier.tankId);

@@ -8,6 +8,7 @@ import {
   eyeHeight,
 } from "./config.js";
 import {
+  aircraftHit,
   groundRay,
   heightAt,
   lineOfSight,
@@ -15,9 +16,17 @@ import {
   tankHit,
 } from "./spatial.js";
 import { reinforcementDelay } from "./rules.js";
+import { destroyAircraft, leaveAir } from "./air.js";
+
+function playerVehicle(battle) {
+  const air = battle.airSupport.active;
+  if (air?.kind === "helicopter") return air;
+  return battle.tanks.find((tank) => tank.id === battle.player.tankId);
+}
 
 export function damage(battle, target, amount, attacker, weapon = "unknown") {
   if (!target || target.hp <= 0 || amount <= 0 || battle.winner) return false;
+  if (target.isPlayer) target = playerVehicle(battle) ?? target;
   if (
     attacker &&
     attacker !== target &&
@@ -55,6 +64,7 @@ export function damage(battle, target, amount, attacker, weapon = "unknown") {
     target.deaths++;
     battle.teamStats[target.team].deaths++;
     target.respawnAt = battle.time + reinforcementDelay(battle, target);
+    if (target.isPlayer) leaveAir(battle, true);
     if (target.tankId) battle.leaveTank(target, false);
     if (target.facilityId) battle.leaveFacility(target);
     if (target.slots[0]) battle.placeDrop(target, target.slots[0], false);
@@ -90,6 +100,8 @@ export function damage(battle, target, amount, attacker, weapon = "unknown") {
           ? `${attacker.name} 击倒了 ${target.name}`
           : `${target.name} 阵亡`,
     });
+  } else if (target.kind === "helicopter" || target.kind === "drone") {
+    destroyAircraft(battle, target, attacker);
   } else {
     battle.destroyTank(target, attacker);
   }
@@ -144,8 +156,15 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
   let limit = groundRay(origin, direction, range);
   let victim;
   let head = false;
+  const air = battle.airSupport.active;
   for (const target of battle.soldiers) {
-    if (target.id === shooterId || target.hp <= 0 || target.tankId) continue;
+    if (
+      target.id === shooterId ||
+      target.hp <= 0 ||
+      target.tankId ||
+      (target.isPlayer && air?.kind === "helicopter")
+    )
+      continue;
     const bounds = soldierHit(origin, direction, target, limit);
     if (bounds.distance < limit) {
       limit = bounds.distance;
@@ -159,6 +178,14 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
     if (hit < limit) {
       limit = hit;
       victim = tank;
+      head = false;
+    }
+  }
+  if (air && battle.player.id !== shooterId) {
+    const hit = aircraftHit(origin, direction, air, limit);
+    if (hit < limit) {
+      limit = hit;
+      victim = air;
       head = false;
     }
   }
@@ -229,7 +256,7 @@ export function shootSoldier(battle, soldier) {
       weapon.damage *
       falloff *
       (hit.head ? 1.52 : 1) *
-      ("deaths" in hit.victim ? 1 : 0.095);
+      ("deaths" in hit.victim ? 1 : hit.victim.kind ? 0.65 : 0.095);
     to.set(hit.victim, (to.get(hit.victim) ?? 0) + amount);
   }
   soldier.kick = Math.min(
@@ -256,7 +283,7 @@ export function face(soldier, target) {
   const y =
     "deaths" in target
       ? target.y + (target.crouch ? 0.86 : 1.37)
-      : target.y + 1.2;
+      : target.y + (target.kind ? 0 : 1.2);
   soldier.yaw = aimYaw(dx, dz);
   soldier.pitch = Math.atan2(
     y - (soldier.y + eyeHeight(soldier)),
@@ -374,7 +401,15 @@ export function throwGrenade(battle, soldier) {
   return true;
 }
 
-export function blast(battle, origin, radius, power, attacker, weapon) {
+export function blast(
+  battle,
+  origin,
+  radius,
+  power,
+  attacker,
+  weapon,
+  shielded = playerVehicle(battle),
+) {
   battle.emit("explosion", origin, {
     sourceId: attacker?.id,
     team: attacker?.team,
@@ -386,9 +421,17 @@ export function blast(battle, origin, radius, power, attacker, weapon) {
     y: Math.max(origin.y, heightAt(origin.x, origin.z) + 0.3),
     z: origin.z,
   };
-  for (const target of [...battle.soldiers, ...battle.tanks]) {
-    if (target.hp <= 0 || target.tankId) continue;
-    const position = { x: target.x, y: target.y + 0.82, z: target.z };
+  const air = battle.airSupport.active;
+  const targets = [...battle.soldiers, ...battle.tanks];
+  if (air) targets.push(air);
+  for (const target of targets) {
+    if (target.hp <= 0 || target.tankId || (target.isPlayer && shielded))
+      continue;
+    const position = {
+      x: target.x,
+      y: target.y + (target.kind ? 0 : 0.82),
+      z: target.z,
+    };
     const distance = Math.sqrt(
       distanceSquared(origin, position) + (start.y - position.y) ** 2,
     );
@@ -441,21 +484,23 @@ export function updateProjectiles(battle, dt) {
   }
   for (let i = battle.shells.length - 1; i >= 0; i--) {
     const shell = battle.shells[i];
-    if (shell.weapon === "mortar") {
+    if (shell.totalLife !== undefined) {
       shell.life -= dt;
       const t = clamp(1 - shell.life / shell.totalLife, 0, 1);
       shell.x = shell.origin.x + (shell.to.x - shell.origin.x) * t;
       shell.z = shell.origin.z + (shell.to.z - shell.origin.z) * t;
       shell.y =
-        shell.origin.y + (shell.to.y - shell.origin.y) * t + 90 * t * (1 - t);
+        shell.origin.y +
+        (shell.to.y - shell.origin.y) * t +
+        (shell.arc ?? 90) * t * (1 - t);
       if (shell.life <= 0) {
         blast(
           battle,
           shell.to,
-          13.5,
-          WEAPONS.mortar.damage,
+          shell.blastRadius ?? 13.5,
+          shell.power ?? WEAPONS.mortar.damage,
           battle.soldierById.get(shell.sourceId),
-          "mortar",
+          shell.weapon,
         );
         battle.shells.splice(i, 1);
       }
@@ -467,13 +512,22 @@ export function updateProjectiles(battle, dt) {
     shell.life -= dt;
     if (shell.life <= 0) {
       const attacker = battle.soldierById.get(shell.sourceId);
+      const shielded = playerVehicle(battle);
       if (
         shell.to.victim &&
         distanceSquared(shell.to, shell.to.victim) < 3 ** 2
       ) {
         damage(battle, shell.to.victim, 132, attacker, "tank");
       }
-      blast(battle, shell.to, TANK.blast, TANK.damage, attacker, "tank");
+      blast(
+        battle,
+        shell.to,
+        TANK.blast,
+        TANK.damage,
+        attacker,
+        "tank",
+        shielded,
+      );
       battle.shells.splice(i, 1);
     }
   }

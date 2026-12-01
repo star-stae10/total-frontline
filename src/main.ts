@@ -29,6 +29,7 @@ let sim: any = null,
   screen = "home",
   over = "",
   mapOpen = false,
+  thirdPerson = false,
   scoreHeld = false,
   back = "home",
   binding = "",
@@ -56,6 +57,14 @@ const controls = new Controls(
   () => !over,
   command,
 );
+if (controls.touch.enabled && !read("settings", null))
+  prefs = {
+    ...prefs,
+    quality: "low",
+    shadow: "off",
+    scale: 0.8,
+    distance: 540,
+  };
 function notify(s: string) {
   el("notice").textContent = s;
   clearTimeout(noticeTimer);
@@ -77,6 +86,7 @@ function show(s: string) {
   binding = "";
   root.className = s === "battle" ? "" : "menu";
   if (s !== "battle") unlock();
+  controls.touch.sync("", Boolean(sim?.airSupport.active));
   switch (s) {
     case "home":
       sim = null;
@@ -253,6 +263,19 @@ function command(key: string, down: boolean) {
     return;
   }
   if (screen !== "battle") return;
+  if (key === "pause" && down) {
+    pause();
+    return;
+  }
+  if (key === "swap" && down) {
+    controls.wheelSlot = sim.player.activeSlot === 1 ? 2 : 1;
+    return;
+  }
+  if (key === "camera" && down) {
+    thirdPerson = !thirdPerson;
+    notify(thirdPerson ? "第三人称视角" : "第一人称视角");
+    return;
+  }
   if (key === "supply" && down) {
     if (sim.canEquipAtSupply?.()) {
       sim.setPaused(true);
@@ -260,11 +283,17 @@ function command(key: string, down: boolean) {
     } else notify("靠近己方补给箱后可更换装备");
     return;
   }
-  if (key === "map" && down) mapOpen = !mapOpen;
-  else if (key === "score") scoreHeld = down;
+  if (key === "map" && down) {
+    if (controls.touch.enabled) scoreHeld = false;
+    mapOpen = !mapOpen;
+  } else if (key === "touchScore" && down) {
+    scoreHeld = !scoreHeld;
+    mapOpen = false;
+  } else if (key === "score") scoreHeld = down;
   else return;
   controls.clear();
   over = scoreHeld ? "score" : mapOpen ? "map" : "";
+  controls.touch.sync(over, Boolean(sim.airSupport.active));
   const ui = el("float");
   ui.hidden = !over;
   ui.innerHTML =
@@ -276,7 +305,12 @@ function command(key: string, down: boolean) {
   lastHud = -1;
 }
 document.addEventListener("pointerlockchange", () => {
-  if (!document.pointerLockElement && screen === "battle") pause();
+  if (
+    !controls.touch.enabled &&
+    !document.pointerLockElement &&
+    screen === "battle"
+  )
+    pause();
 });
 window.addEventListener("blur", pause);
 document.addEventListener("visibilitychange", () => {
@@ -405,6 +439,7 @@ function effects() {
         "resupply",
         "pickup",
         "drop",
+        "airstrike",
       ].includes(ev.type) &&
       ev.text &&
       (ev.type !== "kill" || mine || ev.targetId === p.id || dist < 65)
@@ -453,6 +488,20 @@ function markers() {
     )
       items.push({ ...s, y: s.y + 2.3, label: "▾", owner: p.team });
   }
+  const air = sim.airSupport;
+  for (const station of [air.helicopter, air.drone]) {
+    if (
+      !station.inUse &&
+      (station.readyAt ?? 0) <= sim.time &&
+      Math.hypot(station.x - p.x, station.z - p.z) < 85
+    )
+      items.push({
+        ...station,
+        y: station.y + 4,
+        label: station.name,
+        owner: p.team,
+      });
+  }
   el("markers").innerHTML = items
     .map((v: any) => {
       const pos = view.project(v.x, v.y, v.z);
@@ -496,13 +545,16 @@ function frame(now: number) {
     return;
   }
   const p = sim.player,
+    air = sim.airSupport.active,
     t = p.tankId != null ? sim.tanks.find((t: any) => t.id === p.tankId) : null;
   const camera = {
-    x: p.x,
-    y: p.y + (t ? 2.85 : p.crouch ? 1.04 : 1.62),
-    z: p.z,
+    x: air?.x ?? p.x,
+    y: air?.y ?? p.y + (t ? 2.85 : p.crouch ? 1.04 : 1.62),
+    z: air?.z ?? p.z,
     yaw: t ? t.turretYaw : controls.yaw,
-    pitch: t ? t.pitch : controls.pitch + (p.kick || 0),
+    pitch: t ? t.pitch : controls.pitch + (air ? 0 : p.kick || 0),
+    air: air?.kind,
+    thirdPerson,
     fov: p.ads
       ? prefs.fov / (WEAPONS[p.weapon as keyof typeof WEAPONS]?.zoom || 1.3)
       : prefs.fov,
@@ -513,7 +565,7 @@ function frame(now: number) {
     kick: p.kick || 0,
     tankId: t?.id,
     moving: p.moving,
-    sprint: controls.keys.has("sprint"),
+    sprint: controls.held("sprint"),
   };
   if (active || lastHud < 0) view.update(sim, camera, active ? dt : 0);
   if (active && now - lastHud > 90) {
@@ -528,13 +580,27 @@ function frame(now: number) {
         feed.map((f) => f.text),
         hit,
         hurt,
+        thirdPerson,
       );
-      if (p.interaction)
+      if (controls.touch.enabled) {
+        controls.touch.sync(over, Boolean(air));
         el("interact").textContent =
-          p.interaction.replace(/^E\s*/, keyLabel(prefs.keys.interact) + "　") +
-          (sim.canEquipAtSupply()
-            ? "　·　" + keyLabel(prefs.keys.supply) + " 配装"
-            : "");
+          p.interaction.replace(/^E\s*/, "") ||
+          (air?.kind === "drone" ? "瞄准地面后点按开火" : "");
+      } else {
+        if (p.interaction)
+          el("interact").textContent =
+            p.interaction.replace(
+              /^E\s*/,
+              keyLabel(prefs.keys.interact) + "　",
+            ) +
+            (sim.canEquipAtSupply()
+              ? "　·　" + keyLabel(prefs.keys.supply) + " 配装"
+              : "");
+        if (air)
+          el("interact").textContent +=
+            `　·　${keyLabel(prefs.keys.jump)} 上升　·　${keyLabel(prefs.keys.crouch)} 下降　·　左键 ${air.kind === "drone" ? "瞄准地面发射导弹" : "发射火箭"}`;
+      }
       if (debug)
         el("fps").textContent =
           Math.round(fps) +
@@ -546,12 +612,11 @@ function frame(now: number) {
           sim.tick;
       markers();
       if (
-        now - stepAudio > (t ? 270 : controls.keys.has("sprint") ? 260 : 420) &&
-        [...controls.keys].some((k) =>
-          ["forward", "left", "back", "right"].includes(k),
-        )
+        air?.kind !== "drone" &&
+        now - stepAudio > (t ? 270 : controls.held("sprint") ? 260 : 420) &&
+        controls.moving
       ) {
-        sound.play(t ? "engine" : "step", 0.32);
+        sound.play(t || air ? "engine" : "step", 0.32);
         stepAudio = now;
       }
     }

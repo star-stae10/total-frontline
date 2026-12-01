@@ -214,6 +214,231 @@ function cannon(team) {
     .geometry();
 }
 
+// An angular cross-section keeps the tapered hull and canopy faceted under light.
+function fuselage(slices) {
+  const profile = [
+    [1, -0.52],
+    [1, 0.47],
+    [0.63, 1],
+    [-0.63, 1],
+    [-1, 0.47],
+    [-1, -0.52],
+    [-0.57, -1],
+    [0.57, -1],
+  ];
+  const rings = slices.map(([z, y, width, height]) =>
+    profile.map(([px, py]) => [px * width, y + py * height, z]),
+  );
+  const vertices = [];
+  for (let i = 0; i < profile.length; i++) {
+    const next = (i + 1) % profile.length;
+    const [frontZ, frontY] = slices[0];
+    const [rearZ, rearY] = slices.at(-1);
+    vertices.push(
+      0,
+      frontY,
+      frontZ,
+      ...rings[0][next],
+      ...rings[0][i],
+      0,
+      rearY,
+      rearZ,
+      ...rings.at(-1)[i],
+      ...rings.at(-1)[next],
+    );
+    for (let ring = 1; ring < rings.length; ring++) {
+      const a = rings[ring - 1];
+      const b = rings[ring];
+      vertices.push(
+        ...a[i],
+        ...a[next],
+        ...b[next],
+        ...a[i],
+        ...b[next],
+        ...b[i],
+      );
+    }
+  }
+  const surface = new THREE.BufferGeometry();
+  surface.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(vertices, 3),
+  );
+  surface.computeVertexNormals();
+  return surface;
+}
+
+export function makeHelicopter(team) {
+  const group = new THREE.Group();
+  const material = mat();
+  const armor = ARMOR[team];
+  const trim = CLOTH[team];
+  const marking = TEAM_COLORS[team];
+  const canopy = 0x557987;
+  const base = new Model()
+    .paint(
+      fuselage([
+        [-3.51, 1.24, 0.38, 0.23],
+        [-2.83, 1.35, 0.76, 0.46],
+        [-1.22, 1.49, 1.03, 0.65],
+        [0.62, 1.47, 1.13, 0.73],
+        [1.72, 1.51, 0.78, 0.6],
+        [2.5, 1.65, 0.43, 0.37],
+      ]),
+      0,
+      0,
+      0,
+      armor,
+    )
+    .paint(
+      fuselage([
+        [1.5, 1.67, 0.68, 0.52],
+        [2.72, 1.8, 0.41, 0.36],
+        [4.75, 1.99, 0.24, 0.24],
+        [5.88, 2.14, 0.19, 0.19],
+      ]),
+      0,
+      0,
+      0,
+      trim,
+    )
+    .paint(
+      fuselage([
+        [-2.96, 1.76, 0.48, 0.14],
+        [-2.41, 2.04, 0.67, 0.42],
+        [-1.48, 2.12, 0.74, 0.43],
+        [-1.2, 2.06, 0.76, 0.33],
+      ]),
+      0,
+      0,
+      0,
+      canopy,
+    )
+    .paint(
+      fuselage([
+        [-1.61, 2.09, 0.68, 0.31],
+        [-1.03, 2.43, 0.74, 0.41],
+        [-0.19, 2.46, 0.72, 0.37],
+        [0.34, 2.35, 0.69, 0.27],
+      ]),
+      0,
+      0,
+      0,
+      canopy,
+    )
+    .box(0, 2.23, -2.51, 0.065, 0.078, 1.06, HARDWARE, [0.45, 0, 0])
+    .box(0, 2.67, -1.18, 0.065, 0.084, 0.84, HARDWARE, [0.5, 0, 0])
+    .box(0, 2.5, 0.7, 1.49, 0.49, 1.26, armor)
+    .box(0, 3.16, 0.48, 0.36, 0.42, 0.37, STEEL)
+    .box(0, 2.64, 5.32, 0.21, 1.58, 0.66, armor, [-0.37, 0, 0])
+    .box(0, 3.29, 5.61, 0.22, 0.21, 0.58, marking)
+    .box(0, 1.9, 4.66, 2.69, 0.12, 0.66, trim)
+    .poly(0, 0.94, -2.76, 0.29, 0.24, 0.31, HARDWARE, 1)
+    .drum(0, 0.98, -3.02, 0.16, 0.11, STEEL, Z_AXIS, 10)
+    .drum(0, 0.98, -3.08, 0.116, 0.035, 0x547b81, Z_AXIS, 10)
+    .drum(0, 0.79, -1.72, 0.22, 0.31, HARDWARE)
+    .drum(0, 0.69, -2.04, 0.066, 0.59, STEEL, Z_AXIS, 8);
+
+  for (const side of [-1, 1]) {
+    base
+      .box(side * 0.76, 2.17, -1.78, 0.061, 0.054, 1.29, trim)
+      .box(side * 0.73, 2.52, -0.55, 0.061, 0.054, 0.94, trim)
+      .box(side * 0.72, 2.31, -1.5, 0.062, 0.35, 0.065, HARDWARE)
+      .box(side * 0.99, 2.29, 0.76, 0.57, 0.48, 1.64, trim)
+      .box(side * 0.98, 2.29, 1.51, 0.5, 0.31, 0.47, HARDWARE)
+      .drum(side * 0.98, 2.31, 1.76, 0.155, 0.22, STEEL, Z_AXIS)
+      .drum(side * 0.98, 2.31, 1.89, 0.11, 0.026, 0x191d1c, Z_AXIS)
+      .box(side * 1.119, 1.5, 0.49, 0.035, 0.23, 0.93, marking)
+      .box(side * 1.057, 1.74, -0.57, 0.037, 0.35, 0.62, PLATE)
+      .box(side * 1.69, 1.46, 0.52, 1.57, 0.155, 1.19, armor, [
+        0,
+        -side * 0.18,
+        0,
+      ])
+      .box(
+        side * 2.4,
+        1.51,
+        0.68,
+        0.2,
+        0.11,
+        0.22,
+        side < 0 ? 0xe2674d : 0x80d7ac,
+      )
+      .box(side * 1.96, 1.24, 0.35, 0.25, 0.44, 0.59, PLATE)
+      .drum(side * 1.96, 0.96, 0.35, 0.313, 1.23, armor, Z_AXIS, 10)
+      .drum(side * 1.96, 0.96, -0.29, 0.317, 0.11, STEEL, Z_AXIS, 10)
+      .drum(side * 1.44, 0.15, -0.13, 0.081, 4.65, HARDWARE, Z_AXIS)
+      .drum(side * 1.44, 0.204, -2.45, 0.081, 0.29, HARDWARE, [1.16, 0, 0]);
+    for (const z of [-1.42, 1.3])
+      base.box(side * 1.07, 0.6, z, 0.13, 1.22, 0.115, STEEL, [
+        0,
+        0,
+        side * 0.7,
+      ]);
+    for (let i = 0; i < 5; i++) {
+      base.box(
+        side * 1.281,
+        2.3,
+        0.28 + i * 0.18,
+        0.019,
+        0.205,
+        0.057,
+        HARDWARE,
+      );
+      const phase = (i * (Math.PI * 2)) / 5;
+      base.drum(
+        side * 1.96 + 0.173 * Math.cos(phase),
+        0.96 + 0.173 * Math.sin(phase),
+        -0.354,
+        0.053,
+        0.025,
+        0x212626,
+        Z_AXIS,
+        7,
+      );
+    }
+  }
+
+  const rotor = new Model().drum(0, 0, 0, 0.225, 0.19, STEEL);
+  for (let blade = 0; blade < 4; blade++) {
+    const angle = (blade * Math.PI) / 2;
+    const append = (distance, w, d, color) =>
+      rotor.box(
+        Math.sin(angle) * distance,
+        0.025,
+        Math.cos(angle) * distance,
+        w,
+        0.055,
+        d,
+        color,
+        [0, angle, 0],
+      );
+    append(0.44, 0.23, 0.56, STEEL);
+    append(2.92, 0.33, 4.45, HARDWARE);
+    append(5.14, 0.31, 0.32, SAND);
+  }
+  const tail = new Model()
+    .drum(0, 0, 0, 0.15, 0.13, STEEL, X_AXIS)
+    .box(0, 0, 0, 0.049, 1.69, 0.14, HARDWARE)
+    .box(0, 0, 0, 0.049, 0.14, 1.69, HARDWARE)
+    .box(0, 0.8, 0, 0.051, 0.17, 0.145, SAND)
+    .box(0, -0.8, 0, 0.051, 0.17, 0.145, SAND);
+  const mesh = (model, name) => {
+    const part = new THREE.Mesh(model.geometry(), material);
+    part.name = name;
+    part.castShadow = true;
+    part.receiveShadow = true;
+    group.add(part);
+    return part;
+  };
+  mesh(base, "airframe");
+  const mainRotor = mesh(rotor, "main-rotor");
+  mainRotor.position.set(0, 3.43, 0.48);
+  const tailRotor = mesh(tail, "tail-rotor");
+  tailRotor.position.set(0.19, 2.84, 5.64);
+  return { group, mainRotor, tailRotor };
+}
+
 function instance(scene, geometry, material, capacity) {
   const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   mesh.count = 0;

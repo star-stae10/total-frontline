@@ -158,6 +158,10 @@ export function chooseReinforcement(battle, soldier) {
   return spawned;
 }
 
+function playerSight(distance) {
+  return distance * 0.62;
+}
+
 function enemyWithinSight(battle, soldier, body, tank) {
   const skill = AI[battle.options.difficulty];
   const distance = tank
@@ -169,16 +173,19 @@ function enemyWithinSight(battle, soldier, body, tank) {
     z: body.z,
   };
   const available = [];
+  const aircraft = battle.airSupport.active;
   for (const enemy of battle.soldiers) {
     if (
       enemy.team === soldier.team ||
       enemy.hp <= 0 ||
       enemy.tankId ||
+      (enemy.isPlayer && aircraft?.kind === "helicopter") ||
       enemy.protectedUntil > battle.time
     )
       continue;
     const squared = distanceSquared(enemy, body);
-    if (squared > distance * distance) continue;
+    const range = enemy.isPlayer ? playerSight(distance) : distance;
+    if (squared > range ** 2) continue;
     available.push({ enemy, squared });
   }
   for (const enemy of battle.tanks) {
@@ -190,8 +197,19 @@ function enemyWithinSight(battle, soldier, body, tank) {
     )
       continue;
     const squared = distanceSquared(enemy, body);
-    if (squared > distance * distance || (!tank && squared > 48 ** 2)) continue;
+    const range = tank ? distance : Math.min(distance, 48);
+    const limit =
+      enemy.driverId === battle.player.id && battle.player.isPlayer
+        ? playerSight(range)
+        : range;
+    if (squared > limit ** 2) continue;
     available.push({ enemy, squared: squared * (tank ? 0.65 : 1.45) });
+  }
+  if (aircraft && aircraft.team !== soldier.team) {
+    const squared =
+      distanceSquared(aircraft, body) + (aircraft.y - origin.y) ** 2;
+    if (squared <= playerSight(distance) ** 2)
+      available.push({ enemy: aircraft, squared });
   }
   available.sort((a, b) => a.squared - b.squared);
   for (const { enemy } of available.slice(0, 8)) {
@@ -199,7 +217,9 @@ function enemyWithinSight(battle, soldier, body, tank) {
       !lineOfSight(origin, {
         x: enemy.x,
         z: enemy.z,
-        y: enemy.y + ("deaths" in enemy ? eyeHeight(enemy) * 0.84 : 1.45),
+        y:
+          enemy.y +
+          ("deaths" in enemy ? eyeHeight(enemy) * 0.84 : enemy.kind ? 0 : 1.45),
       })
     )
       continue;
@@ -328,7 +348,7 @@ export function updateAI(battle, soldier, dt) {
       ? {
           yaw: aimYaw(target.x - tank.x, target.z - tank.z),
           pitch: Math.atan2(
-            target.y + 1.05 - (tank.y + 2.2),
+            target.y + (target.kind ? 0 : 1.05) - (tank.y + 2.2),
             Math.hypot(target.x - tank.x, target.z - tank.z),
           ),
         }
@@ -376,6 +396,7 @@ export function updateAI(battle, soldier, dt) {
       const grenadier = soldier.index % 3 === 2 || !("deaths" in target);
       if (
         grenadier &&
+        !target.kind &&
         range > 12 ** 2 &&
         range < 21 ** 2 &&
         soldier.grenades > 0 &&

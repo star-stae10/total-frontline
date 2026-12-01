@@ -170,6 +170,18 @@ export function tankHit(origin, direction, tank, limit) {
   );
 }
 
+export function aircraftHit(origin, direction, craft, limit) {
+  const helicopter = craft.kind === "helicopter";
+  const radius = helicopter ? 2.6 : 0.85;
+  const height = helicopter ? 1.05 : 0.43;
+  return boxHit(
+    origin,
+    direction,
+    segmentBounds(craft, radius, craft.y - height, craft.y + height),
+    limit,
+  );
+}
+
 function forRayObstacles(origin, direction, distance, check) {
   const visited = new Set();
   for (let length = 0; length < distance + 12; length += 12) {

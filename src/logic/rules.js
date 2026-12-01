@@ -146,12 +146,14 @@ export function reinforcementDelay(battle, soldier) {
 }
 
 export function updateObjectives(battle, dt) {
+  const operator = battle.airSupport?.active ? battle.player : null;
   const counts = { blue: 0, red: 0 };
   for (const point of battle.points) {
     point.blue = 0;
     point.red = 0;
     for (const soldier of battle.soldiers) {
       if (
+        soldier !== operator &&
         soldier.hp > 0 &&
         distanceSquared(soldier, point) <= point.radius ** 2
       )
@@ -188,6 +190,7 @@ export function updateObjectives(battle, dt) {
         battle.teamStats[pushing].captures++;
         for (const soldier of battle.soldiers) {
           if (
+            soldier !== operator &&
             soldier.hp > 0 &&
             soldier.team === pushing &&
             distanceSquared(soldier, point) <= point.radius ** 2

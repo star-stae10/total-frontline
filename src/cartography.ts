@@ -13,8 +13,9 @@ export function drawMap(
     H = canvas.height,
     span = small ? 310 : MAP.size;
   const p = sim?.player,
-    cx = small && p ? p.x : 0,
-    cz = small && p ? p.z : 0;
+    controlled = sim?.airSupport.active ?? p,
+    cx = small && controlled ? controlled.x : 0,
+    cz = small && controlled ? controlled.z : 0;
   const X = (x: number) => W / 2 + ((x - cx) * W) / span,
     Z = (z: number) => H / 2 + ((z - cz) * H) / span;
   ctx.fillStyle = "#283a35";
@@ -84,10 +85,24 @@ export function drawMap(
     ctx.textAlign = "center";
     ctx.fillText(pt.id, x, y + 4);
   }
-  if (p) {
+  for (const shell of sim?.shells ?? []) {
+    if (shell.weapon !== "airstrike") continue;
+    ctx.strokeStyle = "#ffac65";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(
+      X(shell.to.x),
+      Z(shell.to.z),
+      (shell.blastRadius * W) / span,
+      0,
+      2 * Math.PI,
+    );
+    ctx.stroke();
+  }
+  if (controlled) {
     ctx.save();
-    ctx.translate(X(p.x), Z(p.z));
-    ctx.rotate(-p.yaw);
+    ctx.translate(X(controlled.x), Z(controlled.z));
+    ctx.rotate(-controlled.yaw);
     ctx.fillStyle = "#fff898";
     ctx.beginPath();
     ctx.moveTo(0, -8);
