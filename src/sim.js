@@ -1,0 +1,631 @@
+import {
+  LOADOUTS,
+  STEP,
+  TEAMS,
+  WEAPONS,
+  clamp,
+  distanceSquared,
+  magazine,
+  randomSource,
+} from "./logic/config.js";
+import {
+  chooseReinforcement,
+  distributeOrders,
+  soldierWeapon,
+  updateAI,
+} from "./logic/ai.js";
+import {
+  damage,
+  shootSoldier,
+  startReload,
+  throwGrenade,
+  updateProjectiles,
+  updateWeapons,
+} from "./logic/combat.js";
+import {
+  makePoints,
+  openPosition,
+  spawnChoices,
+  spawnSoldier,
+  updateObjectives,
+  updateResult,
+} from "./logic/rules.js";
+import { MAP, groundUnder, heightAt, moveBody } from "./logic/spatial.js";
+import {
+  createTanks,
+  destroyTank,
+  driveTank,
+  enterTank,
+  leaveTank,
+  playerTankMotion,
+  updateTanks,
+} from "./logic/vehicles.js";
+
+export { LOADOUTS, WEAPONS };
+export const FIXED_STEP = STEP;
+
+const actionKeys = ["interact", "drop", "grenade", "jump", "reload", "shoot"];
+const number = (value, fallback, min, max) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? clamp(value, min, max)
+    : fallback;
+const teamName = (team) => (team === "blue" ? "蓝军" : "红军");
+
+function optionsFor(options) {
+  const team = options.team === "red" ? "red" : "blue";
+  return {
+    ...options,
+    team,
+    blue: Math.floor(number(options.blue, 30, team === "blue" ? 1 : 0, 150)),
+    red: Math.floor(number(options.red, 30, team === "red" ? 1 : 0, 150)),
+    mode: options.mode === "conquest" ? "conquest" : "timed",
+    duration: number(options.duration, 600, STEP, 86400),
+    difficulty: ["easy", "normal", "hard"].includes(options.difficulty)
+      ? options.difficulty
+      : "normal",
+    respawn: number(options.respawn, 5, 0, 90),
+    hold: number(options.hold, 15, 0, 300),
+    overtime:
+      options.overtime === true ? 60 : number(options.overtime, 0, 0, 300),
+    tanks: options.tanks !== false,
+    mortar: options.mortar === true,
+    friendlyFire: options.friendlyFire === true,
+    weapon: LOADOUTS.includes(options.weapon) ? options.weapon : "rifle",
+    seed: options.seed ?? 2026,
+  };
+}
+
+class Soldier {
+  constructor(team, index, isPlayer, loadout) {
+    this.id = `${team}-${index + 1}`;
+    this.team = team;
+    this.index = index;
+    this.squad = Math.floor(index / 3);
+    this.isPlayer = isPlayer;
+    this.loadout = loadout;
+    this.name = isPlayer
+      ? "你"
+      : `${teamName(team)} ${String(index + 1).padStart(2, "0")}`;
+    this.hp = 0;
+    this.kills = 0;
+    this.deaths = 0;
+    this.assists = 0;
+    this.captures = 0;
+    this.damageSources = new Map();
+    this.slots = [];
+    this.order = null;
+  }
+
+  get currentSlot() {
+    return this.mountedSlot ?? this.slots[this.activeSlot - 1];
+  }
+  get weapon() {
+    return this.currentSlot?.key ?? this.loadout;
+  }
+  get ammo() {
+    return this.currentSlot?.ammo ?? 0;
+  }
+  set ammo(value) {
+    if (this.currentSlot) this.currentSlot.ammo = value;
+  }
+  get reserve() {
+    return this.currentSlot?.reserve ?? 0;
+  }
+  set reserve(value) {
+    if (this.currentSlot) this.currentSlot.reserve = value;
+  }
+  get reloading() {
+    return this.currentSlot?.reload ?? 0;
+  }
+  get reload() {
+    return this.reloading;
+  }
+}
+
+export class Battle {
+  constructor(options = {}) {
+    this.options = optionsFor(options);
+    this.random = randomSource(this.options.seed);
+    this.time = 0;
+    this.tick = 0;
+    this.inputState = {};
+    this.pending = {};
+    this.accumulator = 0;
+    this.winner = null;
+    this.paused = false;
+    this.overtime = false;
+    this.overtimeEndsAt = 0;
+    this.holdTeam = null;
+    this.holdTime = 0;
+    this.recoveries = 0;
+    this.plans = {};
+    this.nextOrdersAt = 0;
+    this.objectiveChanged = true;
+    this.eventId = 0;
+    this.entityId = 0;
+    this.events = [];
+    this.drops = [];
+    this.grenades = [];
+    this.shells = [];
+    this.points = makePoints(this.options.owners);
+    this.counts = { blue: 0, red: 0 };
+    this.teamStats = Object.fromEntries(
+      TEAMS.map((team) => [
+        team,
+        { kills: 0, deaths: 0, assists: 0, captures: 0 },
+      ]),
+    );
+    this.soldiers = [];
+    this.soldierById = new Map();
+    this.tanks = [];
+    this.tanks = createTanks(this);
+    this.facilities = this.createFacilities();
+    this.player = new Soldier(
+      this.options.team,
+      0,
+      !this.options.aiPlayer,
+      this.options.weapon,
+    );
+    this.soldiers.push(this.player);
+    const spawn =
+      this.spawnChoices().find(
+        (location) => location.id === this.options.spawn && location.allowed,
+      ) ?? MAP.bases[this.options.team];
+    if (!spawnSoldier(this, this.player, spawn, this.options.weapon, true)) {
+      spawnSoldier(
+        this,
+        this.player,
+        MAP.bases[this.options.team],
+        this.options.weapon,
+        true,
+      );
+    }
+
+    for (const team of TEAMS) {
+      const first = team === this.options.team ? 1 : 0;
+      const posts = this.points.filter((point) => point.owner === team);
+      for (let index = first; index < this.options[team]; index++) {
+        const soldier = new Soldier(team, index, false, soldierWeapon(index));
+        this.soldiers.push(soldier);
+        const location =
+          index % 6 > 1 && posts.length
+            ? posts[Math.floor(index / 3) % posts.length]
+            : MAP.bases[team];
+        const spawned = spawnSoldier(
+          this,
+          soldier,
+          location,
+          soldier.loadout,
+          true,
+        );
+        if (!spawned)
+          spawnSoldier(this, soldier, MAP.bases[team], soldier.loadout, true);
+      }
+    }
+    for (const soldier of this.soldiers)
+      this.soldierById.set(soldier.id, soldier);
+    updateObjectives(this, 0);
+    this.updateInteraction();
+  }
+
+  get elapsed() {
+    return this.time;
+  }
+
+  get remaining() {
+    const seconds =
+      (this.overtime ? this.overtimeEndsAt : this.options.duration) - this.time;
+    return seconds > 1e-8 ? seconds : 0;
+  }
+
+  get playerRespawnIn() {
+    return Math.max(0, this.player.respawnAt - this.time);
+  }
+
+  nextId() {
+    return ++this.entityId;
+  }
+
+  emit(type, location, detail = {}) {
+    const event = {
+      id: ++this.eventId,
+      type,
+      time: this.time,
+      x: location?.x ?? 0,
+      y: location?.y ?? heightAt(location?.x ?? 0, location?.z ?? 0),
+      z: location?.z ?? 0,
+      text: "",
+      ...detail,
+    };
+    this.events.push(event);
+    if (this.events.length > 256) this.events.shift();
+    return event;
+  }
+
+  spawnChoices(team = this.options.team) {
+    return spawnChoices(this, team);
+  }
+
+  respawn(id = "hq", weapon = this.player.loadout) {
+    if (this.winner || this.player.hp > 0 || this.playerRespawnIn > 1e-8)
+      return false;
+    const spawn = this.spawnChoices().find(
+      (location) =>
+        location.id === (id === this.player.team || id === null ? "hq" : id),
+    );
+    if (!spawn?.allowed || !LOADOUTS.includes(weapon)) return false;
+    const spawned = spawnSoldier(this, this.player, spawn, weapon);
+    if (spawned) this.player.loadout = weapon;
+    return spawned;
+  }
+
+  damage(target, amount, attacker, weapon) {
+    return damage(this, target, amount, attacker, weapon);
+  }
+  leaveTank(soldier = this.player, safely = true) {
+    return leaveTank(this, soldier, safely);
+  }
+  destroyTank(tank, attacker) {
+    destroyTank(this, tank, attacker);
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    this.inputState = {};
+    this.pending = {};
+    this.accumulator = 0;
+  }
+
+  createFacilities() {
+    const facilities = [];
+    const roles = {
+      B: ["supply", "mounted"],
+      D: ["mounted"],
+      E: ["supply"],
+      A: [],
+    };
+    if (this.options.mortar) {
+      roles.A.push("mortar");
+      roles.E.push("mortar");
+    }
+    for (const point of this.points) {
+      for (const [index, kind] of (roles[point.id] ?? []).entries()) {
+        const origin = { x: point.x + 6 + index * 12, z: point.z + 9 };
+        const position = openPosition(this, origin);
+        if (position)
+          facilities.push({
+            ...position,
+            id: `${point.id}-${kind}`,
+            pointId: point.id,
+            kind,
+            team: point.owner,
+            driverId: null,
+            slot: kind === "supply" ? null : magazine(kind),
+          });
+      }
+    }
+    for (const team of TEAMS) {
+      const { x, z } = MAP.bases[team];
+      const origin = { x, z: z + (team === "blue" ? -5 : 5) };
+      const position = openPosition(this, origin);
+      if (position)
+        facilities.push({
+          ...position,
+          id: `hq-${team}-supply`,
+          kind: "supply",
+          team,
+          driverId: null,
+        });
+    }
+    return facilities;
+  }
+
+  placeDrop(body, slot, displayEvent = true) {
+    if (!slot || slot.key === "mounted") return;
+    const position = openPosition(this, body, 0, body) ?? body;
+    this.drops.push({
+      id: this.nextId(),
+      x: position.x,
+      y: position.y + 0.18,
+      z: position.z,
+      weapon: slot.key,
+      ammo: slot.ammo,
+      reserve: slot.reserve,
+      expiresAt: this.time + 100,
+    });
+    if (this.drops.length > 96) this.drops.shift();
+    if (displayEvent)
+      this.emit("drop", body, {
+        sourceId: body.id,
+        team: body.team,
+        weapon: slot.key,
+        text: `已丢下${WEAPONS[slot.key].name}`,
+      });
+  }
+
+  resupply(soldier, announce = true) {
+    for (const slot of soldier.slots) {
+      if (!slot) continue;
+      const weapon = WEAPONS[slot.key];
+      slot.ammo = weapon.magazine;
+      slot.reserve = weapon.reserve;
+      slot.reload = 0;
+    }
+    soldier.grenades = 2;
+    if (announce)
+      this.emit("resupply", soldier, {
+        sourceId: soldier.id,
+        team: soldier.team,
+        text: "弹药与手雷已补满",
+      });
+  }
+
+  canEquipAtSupply() {
+    const soldier = this.player;
+    return (
+      !this.paused &&
+      !this.winner &&
+      soldier.hp > 0 &&
+      !soldier.tankId &&
+      !soldier.facilityId &&
+      this.facilities.some(
+        (item) =>
+          item.kind === "supply" &&
+          item.team === soldier.team &&
+          distanceSquared(soldier, item) < 7.5 ** 2,
+      )
+    );
+  }
+
+  equipAtSupply(weapon) {
+    if (!LOADOUTS.includes(weapon) || !this.canEquipAtSupply()) return false;
+    this.player.slots[0] = magazine(weapon);
+    this.player.activeSlot = 1;
+    this.resupply(this.player, false);
+    this.emit("resupply", this.player, {
+      sourceId: this.player.id,
+      team: this.player.team,
+      weapon,
+      text: `已配发${WEAPONS[weapon].name}`,
+    });
+    return true;
+  }
+
+  availableInteraction(soldier) {
+    if (soldier.hp <= 0) return null;
+    if (soldier.tankId) return { kind: "leave-tank", label: "E 离开坦克" };
+    if (soldier.facilityId)
+      return {
+        kind: "leave-mount",
+        label: `E 离开${WEAPONS[soldier.weapon].name}`,
+      };
+    const tank = this.tanks.find(
+      (item) =>
+        item.team === soldier.team &&
+        item.hp > 0 &&
+        !item.driverId &&
+        distanceSquared(soldier, item) <= 5.75 ** 2,
+    );
+    if (tank) return { kind: "tank", item: tank, label: "E 驾驶坦克" };
+    const nearest = this.drops.reduce((best, drop) => {
+      const distance = distanceSquared(soldier, drop);
+      return distance < (best?.distance ?? 3.15 ** 2)
+        ? { drop, distance }
+        : best;
+    }, null);
+    if (nearest)
+      return {
+        kind: "pickup",
+        item: nearest.drop,
+        label: `E 拾取${WEAPONS[nearest.drop.weapon].name}`,
+      };
+    const facility = this.facilities.find(
+      (item) =>
+        item.team === soldier.team &&
+        !item.driverId &&
+        distanceSquared(soldier, item) <
+          (item.kind === "supply" ? 7.5 : 3.7) ** 2,
+    );
+    if (!facility) return null;
+    return {
+      kind: facility.kind,
+      item: facility,
+      label:
+        facility.kind === "supply"
+          ? "E 补充弹药"
+          : `E 使用${WEAPONS[facility.kind].name}`,
+    };
+  }
+
+  updateInteraction() {
+    for (const facility of this.facilities) {
+      const owner = this.points.find(
+        (point) => point.id === facility.pointId,
+      )?.owner;
+      if (owner === undefined) continue;
+      facility.team = owner;
+      const driver = this.soldierById.get(facility.driverId);
+      if (driver && driver.team !== owner) this.leaveFacility(driver);
+    }
+    this.player.interaction =
+      this.availableInteraction(this.player)?.label ?? "";
+  }
+
+  leaveFacility(soldier) {
+    const facility = this.facilities.find(
+      (item) => item.id === soldier.facilityId,
+    );
+    if (facility) facility.driverId = null;
+    soldier.facilityId = null;
+    soldier.mountedSlot = null;
+    soldier.interactAt = this.time + 0.25;
+  }
+
+  interact(soldier) {
+    if (soldier.interactAt > this.time) return;
+    const option = this.availableInteraction(soldier);
+    if (!option) return;
+    const { kind, item } = option;
+    if (kind === "tank") enterTank(this, soldier, item);
+    if (kind === "leave-tank") this.leaveTank(soldier);
+    if (kind === "supply") this.resupply(soldier);
+    if (kind === "leave-mount") this.leaveFacility(soldier);
+    if (kind === "mounted" || kind === "mortar") {
+      item.driverId = soldier.id;
+      soldier.facilityId = item.id;
+      soldier.mountedSlot = item.slot;
+      Object.assign(soldier, {
+        x: item.x,
+        y: item.y,
+        z: item.z,
+        crouch: false,
+        grounded: true,
+        velocityY: 0,
+      });
+    }
+    if (kind === "pickup") {
+      this.drops.splice(this.drops.indexOf(item), 1);
+      this.placeDrop(soldier, soldier.slots[0], false);
+      soldier.slots[0] = {
+        ...magazine(item.weapon),
+        ammo: item.ammo,
+        reserve: item.reserve,
+      };
+      soldier.activeSlot = 1;
+      this.emit("pickup", soldier, {
+        sourceId: soldier.id,
+        team: soldier.team,
+        weapon: item.weapon,
+        text: `已拾取${WEAPONS[item.weapon].name}`,
+      });
+    }
+    soldier.interactAt = this.time + 0.35;
+  }
+
+  step(dt, input = {}) {
+    if (this.paused || this.winner || !Number.isFinite(dt) || dt < 0) return;
+    for (const key of actionKeys) {
+      if (input[key] && !this.inputState[key]) this.pending[key] = true;
+      this.inputState[key] = Boolean(input[key]);
+    }
+    if (input.slot === 1 || input.slot === 2) this.pending.slot = input.slot;
+    this.accumulator += dt;
+    while (this.accumulator + 1e-9 >= STEP && !this.winner) {
+      this.accumulator -= STEP;
+      this.fixedStep(input, this.pending);
+      this.pending = {};
+    }
+  }
+
+  fixedStep(input, actions) {
+    this.tick++;
+    this.time = this.tick * STEP;
+    updateTanks(this, STEP);
+    if (this.objectiveChanged || this.nextOrdersAt <= this.time) {
+      distributeOrders(this);
+      this.objectiveChanged = false;
+      this.nextOrdersAt = this.time + 5.8;
+    }
+    for (const soldier of this.soldiers) {
+      if (soldier.hp <= 0) {
+        if (!soldier.isPlayer && soldier.respawnAt <= this.time)
+          chooseReinforcement(this, soldier);
+        continue;
+      }
+      updateWeapons(soldier, STEP);
+      if (soldier.isPlayer) this.updatePlayer(input, actions);
+      else updateAI(this, soldier, STEP);
+    }
+    updateProjectiles(this, STEP);
+    if (this.tick % 30 === 0)
+      this.drops = this.drops.filter((drop) => drop.expiresAt > this.time);
+    updateObjectives(this, STEP);
+    this.updateInteraction();
+    updateResult(this, STEP);
+  }
+
+  updatePlayer(input, actions) {
+    const soldier = this.player;
+    const driver =
+      soldier.tankId && this.tanks.find((item) => item.id === soldier.tankId);
+    const yaw = Number.isFinite(input.yaw) ? input.yaw : soldier.yaw;
+    const pitch = number(input.pitch, soldier.pitch, -1.55, 1.55);
+    const controls = {
+      moveX: number(input.moveX, 0, -1, 1),
+      moveZ: number(input.moveZ, 0, -1, 1),
+    };
+    if (actions.interact) this.interact(soldier);
+    if (soldier.tankId) {
+      const tank =
+        driver || this.tanks.find((item) => item.id === soldier.tankId);
+      driveTank(
+        this,
+        soldier,
+        tank,
+        STEP,
+        playerTankMotion(tank, controls),
+        { yaw, pitch },
+        Boolean(input.shoot || actions.shoot),
+      );
+      return;
+    }
+
+    soldier.yaw = yaw;
+    soldier.pitch = pitch;
+    soldier.ads = Boolean(input.ads);
+    soldier.crouch = Boolean(input.crouch) && !soldier.facilityId;
+    if (!soldier.facilityId) {
+      if (
+        actions.slot &&
+        soldier.slots[actions.slot - 1] &&
+        actions.slot !== soldier.activeSlot
+      ) {
+        if (soldier.currentSlot) soldier.currentSlot.reload = 0;
+        soldier.activeSlot = actions.slot;
+      }
+      if (actions.drop && soldier.slots[0]) {
+        this.placeDrop(soldier, soldier.slots[0]);
+        soldier.slots[0] = null;
+        if (soldier.activeSlot === 1) soldier.activeSlot = 2;
+      }
+      if (actions.grenade) throwGrenade(this, soldier);
+      this.movePlayer(soldier, controls, input, actions);
+    }
+    if (actions.reload) startReload(this, soldier);
+    if (actions.shoot || (input.shoot && WEAPONS[soldier.weapon].automatic))
+      shootSoldier(this, soldier);
+  }
+
+  movePlayer(soldier, controls, input, actions) {
+    const length = Math.max(1, Math.hypot(controls.moveX, controls.moveZ));
+    const speed =
+      (soldier.crouch ? 3.1 : input.sprint && !soldier.ads ? 8.35 : 5.65) *
+      (soldier.ads ? 0.72 : 1) *
+      WEAPONS[soldier.weapon].mobility;
+    const oldY = soldier.y;
+    if (actions.jump && soldier.grounded && !soldier.crouch) {
+      soldier.velocityY = 5.5;
+      soldier.grounded = false;
+    }
+    if (!soldier.grounded) soldier.y += Math.max(0, soldier.velocityY) * STEP;
+    soldier.moving = moveBody(
+      this,
+      soldier,
+      (controls.moveX / length) * speed * STEP,
+      (controls.moveZ / length) * speed * STEP,
+    );
+    const ground = groundUnder(soldier.x, soldier.z, soldier.y);
+    if (soldier.grounded && oldY - ground < 0.25) {
+      soldier.y = ground;
+      return;
+    }
+    soldier.grounded = false;
+    soldier.y += Math.min(0, soldier.velocityY) * STEP;
+    soldier.velocityY -= 14.5 * STEP;
+    if (soldier.y <= ground) {
+      soldier.y = ground;
+      soldier.velocityY = 0;
+      soldier.grounded = true;
+    }
+  }
+}

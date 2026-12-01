@@ -1,0 +1,76 @@
+export class Sound {
+  ctx: AudioContext | null = null;
+  gain = 0.5;
+  noise: AudioBuffer | null = null;
+  unlock() {
+    try {
+      this.ctx ??= new AudioContext();
+      void this.ctx.resume().catch(() => {});
+      if (!this.noise) {
+        this.noise = this.ctx.createBuffer(
+          1,
+          Math.floor(this.ctx.sampleRate * 0.45),
+          this.ctx.sampleRate,
+        );
+        const d = this.noise.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+    } catch {}
+  }
+  play(type: string, level = 1, weapon = "rifle") {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running" || this.gain * level < 0.008) return;
+    const noisy = ["shot", "explosion", "step", "grenade", "engine"].includes(
+      type,
+    );
+    const duration =
+      type === "explosion"
+        ? 0.42
+        : type === "capture"
+          ? 0.32
+          : type === "engine"
+            ? 0.24
+            : type === "shot" &&
+                ["sniper", "lmg", "shotgun", "tank"].includes(weapon)
+              ? 0.17
+              : 0.08;
+    const volume = ctx.createGain();
+    const now = ctx.currentTime;
+    volume.gain.setValueAtTime(
+      Math.max(0.001, this.gain * level * (noisy ? 0.33 : 0.14)),
+      now,
+    );
+    volume.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value =
+      type === "explosion"
+        ? 340
+        : type === "engine"
+          ? 90
+          : type === "step"
+            ? 280
+            : 2200;
+    const source = noisy ? ctx.createBufferSource() : ctx.createOscillator();
+    if (source instanceof AudioBufferSourceNode) source.buffer = this.noise;
+    else {
+      source.type = "sine";
+      source.frequency.setValueAtTime(
+        type === "hit" ? 1050 : type === "capture" ? 540 : 310,
+        now,
+      );
+      source.frequency.exponentialRampToValueAtTime(
+        type === "capture" ? 810 : 160,
+        now + duration,
+      );
+    }
+    source.connect(filter).connect(volume).connect(ctx.destination);
+    source.onended = () => {
+      source.disconnect();
+      filter.disconnect();
+      volume.disconnect();
+    };
+    source.start();
+    source.stop(now + duration);
+  }
+}

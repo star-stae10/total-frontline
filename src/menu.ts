@@ -1,0 +1,127 @@
+import {
+  defaults,
+  prefDefaults,
+  weapons,
+  pointNames,
+  keyNames,
+  keyLabel,
+  teamName,
+  clock,
+  escapeText as esc,
+} from "./preferences";
+export type Setup = typeof defaults;
+export type Prefs = typeof prefDefaults;
+export const button = (act: string, label: string, cls = "") =>
+  `<button class="${cls}" data-act="${act}">${label}</button>`;
+const logo =
+  '<span class="emblem" aria-hidden="true"><i></i><i></i><i></i></span>';
+export const mast = `<header class="mast"><div class="brand">${logo}<b>FRONTLINE</b><span>COMMAND</span></div><div class="sys"><i></i> 系统在线 <b>/</b> LOCAL</div></header>`;
+export const home = () =>
+  `${mast}<main class="home"><div class="hero"><div class="kicker"><i></i> SINGLE PLAYER &nbsp; / &nbsp; CONQUEST</div><h1>全面战线<span>TOTAL FRONTLINE</span></h1><p>选择阵营，部署前线，争夺战场控制权。</p><div class="actions">${button("deploy", "<b>▶</b> 快速部署 <span>↗</span>", "primary")}${button("setup", "自定义战役 <span>＋</span>", "secondary")}</div><nav>${button("guide", "操作手册")}${button("armory", "装备图鉴")}${button("history", "战斗记录")}${button("settings", "游戏设置")}</nav></div><section class="theater"><div class="region"><i></i> 战区侦察 <small>LIVE</small></div><div class="region-map"><canvas id="overview" width="250" height="115"></canvas></div><div class="region-caption"><div><small>OPERATION 01</small><strong>边境战场</strong></div><b>5 <small>据点</small></b></div></section></main><footer><span>TF &nbsp; / &nbsp; 战区指挥终端</span><span>单人战役 &nbsp; · &nbsp; 本地运行</span></footer>`;
+export const panel = (
+  eyebrow: string,
+  title: string,
+  content: string,
+  back = "home",
+) =>
+  `${mast}<main class="overlay"><section class="panel"><header><div><div class="kicker">${eyebrow}</div><h2>${title}</h2></div>${button(back, "返回 ↩", "back")}</header>${content}</section></main>`;
+const opts = (entries: Record<string, string>, v: any) =>
+  Object.entries(entries)
+    .map(
+      ([k, n]) =>
+        `<option value="${k}" ${String(v) === k ? "selected" : ""}>${n}</option>`,
+    )
+    .join("");
+const select = (
+  k: string,
+  label: string,
+  items: Record<string, string>,
+  v: any,
+) => `<label>${label}<select name="${k}">${opts(items, v)}</select></label>`;
+const num = (
+  k: string,
+  label: string,
+  v: number,
+  min: number,
+  max: number,
+  step = 1,
+) =>
+  `<label>${label}<input name="${k}" type="number" required value="${v}" min="${min}" max="${max}" step="${step}"></label>`;
+const check = (k: string, label: string, v: boolean) =>
+  `<label class="check"><input name="${k}" type="checkbox" ${v ? "checked" : ""}>${label}</label>`;
+export function setup(o: Setup) {
+  const owners = { blue: "蓝军", neutral: "中立", red: "红军" };
+  return panel(
+    "BATTLE CONFIGURATION",
+    "自定义战役",
+    `<form id="setup"><h3>边境战场 <small>五点争夺</small></h3><div class="formgrid">${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服" }, o.mode)}${select("weapon", "初始装备", weapons, o.weapon)}${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}${num("blue", "蓝军兵力", o.blue, 1, 30)}${num("red", "红军兵力", o.red, 1, 30)}${num("duration", "限时时长（秒）", o.duration, 10, 7200)}${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}${num("seed", "战场随机种子", o.seed, 1, 2147483647)}</div><h3>初始控制权</h3><div class="owners">${pointNames.map((n, i) => select("owner" + i, String.fromCharCode(65 + i) + " " + n, owners, o.owners[i])).join("")}</div><div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("mortar", "启用迫击炮", o.mortar)}${check("friendlyFire", "友军伤害", o.friendlyFire)}${check("overtime", "平局加时", o.overtime)}</div><button class="primary">部署到战场 →</button></form>`,
+  );
+}
+export function settings(p: Prefs, back: string) {
+  const quality = { low: "低", medium: "中", high: "高" };
+  return panel(
+    "SYSTEM SETTINGS",
+    "游戏设置",
+    `<form id="settings"><div class="formgrid">${num("sensitivity", "鼠标灵敏度", p.sensitivity, 0.1, 5, 0.1)}${num("fov", "视野 FOV", p.fov, 55, 110)}${num("volume", "主音量 %", p.volume, 0, 100)}${num("sfx", "音效音量 %", p.sfx, 0, 100)}${select("quality", "画质", quality, p.quality)}${select("shadow", "阴影", { off: "关闭", ...quality }, p.shadow)}${num("distance", "视距（米）", p.distance, 200, 1600)}${num("scale", "渲染比例", p.scale, 0.5, 1.5, 0.1)}</div><div class="checks">${check("fps", "显示帧率", p.fps)}</div><details><summary>自定义键位</summary><div class="keygrid">${Object.entries(
+      keyNames,
+    )
+      .map(
+        ([k, n]) =>
+          `<label>${n}<button type="button" data-bind="${k}">${keyLabel(p.keys[k as keyof typeof p.keys])}</button></label>`,
+      )
+      .join(
+        "",
+      )}</div></details><button class="primary">保存设置 ✓</button></form>`,
+    back,
+  );
+}
+export function guide(p: Prefs) {
+  return panel(
+    "FIELD MANUAL",
+    "操作手册",
+    `<p>进入据点范围即可参与占领。双方同时在场时进度暂停。全面征服需控制五个据点并保持 15 秒，限时争夺以结束时的据点数决定胜负。靠近己方补给箱按交互键补给，按配装键选择武器。</p><div class="keygrid">${Object.entries(
+      keyNames,
+    )
+      .map(
+        ([k, v]) =>
+          `<label>${v}<kbd>${keyLabel(p.keys[k as keyof typeof p.keys])}</kbd></label>`,
+      )
+      .join(
+        "",
+      )}<label>瞄准 / 开火<kbd>右键 / 左键</kbd></label><label>暂停<kbd>Esc</kbd></label></div>`,
+  );
+}
+export function armory() {
+  const desc = [
+    "适合中距离持续交战。",
+    "高射速，适合近距离移动交战。",
+    "高倍率瞄准，射击间隔长。",
+    "大弹匣，换弹时间长。",
+    "多弹丸散布，适合短距离。",
+    "轻便副武器，可随时切换。",
+    "范围伤害，数量有限。",
+    "进入驾驶位后可独立转动炮塔。",
+  ];
+  return panel(
+    "FIELD EQUIPMENT",
+    "装备图鉴",
+    `<div class="catalog">${[...Object.values(weapons), "手雷", "主战坦克"].map((w, i) => `<article><small>TF / ${String(i + 1).padStart(2, "0")}</small><h3>${w}</h3><p>${desc[i]}</p></article>`).join("")}</div>`,
+  );
+}
+export function history(records: any[], totals: any) {
+  return panel(
+    "AFTER ACTION",
+    "战斗记录",
+    `<p>累计完成 ${Number(totals.matches) || 0} 局 · 击杀 ${Number(totals.kills) || 0} · 阵亡 ${Number(totals.deaths) || 0} · 助攻 ${Number(totals.assists) || 0}</p>${
+      records.length
+        ? records
+            .slice(0, 30)
+            .map(
+              (r) =>
+                `<div class="row"><b>${esc(r.date)}</b><span>${teamName(r.team)} · ${r.winner === "draw" ? "平局" : teamName(r.winner) + "获胜"}</span><samp>${clock(r.time)}</samp></div>`,
+            )
+            .join("")
+        : "<p>首场战役结束后，这里将保存对局结果。</p>"
+    }`,
+  );
+}
