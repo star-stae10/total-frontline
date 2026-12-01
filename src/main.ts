@@ -1,7 +1,8 @@
 import "./style.css";
 import { View } from "./world.js";
 import { Battle, WEAPONS } from "./sim.js";
-import { heightAt } from "./map.js";
+import { getMap, heightAt, selectMap } from "./map.js";
+import { SUIT } from "./logic/suit.js";
 import { Controls } from "./controls";
 import { Sound } from "./sound";
 import { hud, refreshHud, flags, el, scoreboard } from "./hud";
@@ -90,7 +91,7 @@ function show(s: string) {
   switch (s) {
     case "home":
       sim = null;
-      root.innerHTML = menu.home();
+      root.innerHTML = menu.home(options.map);
       drawMap(el("overview") as HTMLCanvasElement, null);
       break;
     case "setup":
@@ -117,7 +118,7 @@ function show(s: string) {
       root.innerHTML = menu.panel(
         "SIMULATION PAUSED",
         "战役暂停",
-        `<p>边境战场　·　${teamName(sim.player.team)}　·　已进行 ${clock(sim.elapsed)}</p><div class="pausebuttons">${menu.button("resume", "继续战斗 →", "primary")}${menu.button("settings", "游戏设置", "secondary")}${menu.button("abandon", "结束本局并返回", "secondary")}</div>`,
+        `<p>${sim.layout.name}　·　${teamName(sim.player.team)}　·　已进行 ${clock(sim.elapsed)}</p><div class="pausebuttons">${menu.button("resume", "继续战斗 →", "primary")}${menu.button("settings", "游戏设置", "secondary")}${menu.button("abandon", "结束本局并返回", "secondary")}</div>`,
         "resume",
       );
       break;
@@ -167,7 +168,7 @@ function show(s: string) {
           : sim.winner === p.team
             ? "战役胜利"
             : "战役失利",
-        `<p>${sim.winner === "draw" ? "双方控制相同数量的据点" : teamName(sim.winner) + "赢得边境战场"}　/　用时 ${clock(sim.elapsed)}</p><div class="flags">${flags(sim)}</div><h3>个人战绩</h3><div class="resultgrid">${["kills", "deaths", "assists", "captures"].map((k, i) => `<b>${p[k] || 0}<small>${["击杀", "阵亡", "助攻", "参与占领"][i]}</small></b>`).join("")}</div><h3>阵营战报</h3>${scoreboard(sim)}<div class="actions">${menu.button("deploy", "再次部署 →", "primary")}${menu.button("setup", "调整战役", "secondary")}</div>`,
+        `<p>${sim.winner === "draw" ? "双方控制相同数量的据点" : teamName(sim.winner) + "赢得" + sim.layout.name}　/　用时 ${clock(sim.elapsed)}</p><div class="flags">${flags(sim)}</div><h3>个人战绩</h3><div class="resultgrid">${["kills", "deaths", "assists", "captures"].map((k, i) => `<b>${p[k] || 0}<small>${["击杀", "阵亡", "助攻", "参与占领"][i]}</small></b>`).join("")}</div><h3>阵营战报</h3>${scoreboard(sim)}<div class="actions">${menu.button("deploy", "再次部署 →", "primary")}${menu.button("setup", "调整战役", "secondary")}</div>`,
       );
       break;
     }
@@ -202,6 +203,11 @@ function start() {
     ]),
   );
   sim = new Battle({ ...options, owners });
+  if (view.layout !== sim.layout) {
+    view.dispose();
+    view = new View(canvas);
+    applyPrefs();
+  }
   controls.yaw = sim.player.yaw;
   controls.pitch = 0;
   lastEvent = 0;
@@ -365,6 +371,15 @@ root.addEventListener("click", (e) => {
     show(action);
   }
 });
+root.addEventListener("change", (e) => {
+  const field = e.target as HTMLSelectElement;
+  if (field.name !== "map" || field.form?.id !== "setup") return;
+  for (const [i, point] of getMap(field.value).points.entries()) {
+    const label = field.form.querySelector(`[name="owner${i}"]`)?.parentElement;
+    if (label?.firstChild)
+      label.firstChild.textContent = point.id + " " + point.name;
+  }
+});
 root.addEventListener("submit", (e) => {
   e.preventDefault();
   const f = e.target as HTMLFormElement,
@@ -374,6 +389,7 @@ root.addEventListener("submit", (e) => {
   if (f.id === "setup") {
     options = {
       ...options,
+      map: getMap(str("map")).id,
       team: str("team"),
       mode: str("mode"),
       duration: num("duration"),
@@ -440,6 +456,7 @@ function effects() {
         "pickup",
         "drop",
         "airstrike",
+        "suit",
       ].includes(ev.type) &&
       ev.text &&
       (ev.type !== "kill" || mine || ev.targetId === p.id || dist < 65)
@@ -447,6 +464,8 @@ function effects() {
       feed.push({ text: ev.text, time: now });
       if (feed.length > 4) feed.shift();
     }
+    if (ev.type === "suit" && ev.phase)
+      sound.play(ev.phase === "locked" ? "capture" : "reload", 0.75);
     if (ev.type === "hit" && mine) hit = now + 190;
     const level =
       mine || ev.type === "capture" ? 1 : Math.max(0, 1 - dist / 160) * 0.55;
@@ -502,6 +521,20 @@ function markers() {
         owner: p.team,
       });
   }
+  for (const station of sim.facilities) {
+    if (
+      station.kind === "suit-station" &&
+      station.team === p.team &&
+      Math.hypot(station.x - p.x, station.z - p.z) < 65
+    )
+      items.push({
+        ...station,
+        y: station.y + 2.6,
+        label: "变身器",
+        name: "变身器",
+        owner: p.team,
+      });
+  }
   el("markers").innerHTML = items
     .map((v: any) => {
       const pos = view.project(v.x, v.y, v.z);
@@ -546,15 +579,27 @@ function frame(now: number) {
   }
   const p = sim.player,
     air = sim.airSupport.active,
+    assembly = sim.suit.assembly,
     t = p.tankId != null ? sim.tanks.find((t: any) => t.id === p.tankId) : null;
   const camera = {
     x: air?.x ?? p.x,
-    y: air?.y ?? p.y + (t ? 2.85 : p.crouch ? 1.04 : 1.62),
+    y:
+      air?.kind === "suit"
+        ? air.y + 0.49
+        : (air?.y ?? p.y + (t ? 2.85 : p.crouch ? 1.04 : 1.62)),
     z: air?.z ?? p.z,
-    yaw: t ? t.turretYaw : controls.yaw,
+    yaw: assembly
+      ? assembly.yaw +
+        0.42 +
+        (1 - Math.min(1, (sim.time - assembly.startedAt) / SUIT.assembly)) *
+          0.83
+      : t
+        ? t.turretYaw
+        : controls.yaw,
     pitch: t ? t.pitch : controls.pitch + (air ? 0 : p.kick || 0),
     air: air?.kind,
-    thirdPerson,
+    thirdPerson: thirdPerson || Boolean(assembly),
+    assemblingSuit: Boolean(assembly),
     fov: p.ads
       ? prefs.fov / (WEAPONS[p.weapon as keyof typeof WEAPONS]?.zoom || 1.3)
       : prefs.fov,
@@ -580,7 +625,7 @@ function frame(now: number) {
         feed.map((f) => f.text),
         hit,
         hurt,
-        thirdPerson,
+        camera.thirdPerson,
       );
       if (controls.touch.enabled) {
         controls.touch.sync(over, Boolean(air));
@@ -599,8 +644,21 @@ function frame(now: number) {
               : "");
         if (air)
           el("interact").textContent +=
-            `　·　${keyLabel(prefs.keys.jump)} 上升　·　${keyLabel(prefs.keys.crouch)} 下降　·　左键 ${air.kind === "drone" ? "瞄准地面发射导弹" : "发射火箭"}`;
+            `　·　${keyLabel(prefs.keys.jump)} 上升　·　${keyLabel(prefs.keys.crouch)} 下降　·　左键 ${air.kind === "drone" ? "瞄准地面发射导弹" : air.kind === "suit" ? "发射脉冲炮" : "发射火箭"}`;
       }
+      const suitStatus = el("suit-status");
+      const suitKey = controls.touch.enabled
+        ? "战衣"
+        : keyLabel(prefs.keys.suit);
+      if (assembly) suitStatus.textContent = "霁光战衣 · 正在装配";
+      else if (air || t) suitStatus.textContent = "";
+      else if (sim.time < sim.suit.readyAt)
+        suitStatus.textContent = `战衣冷却 ${Math.ceil(sim.suit.readyAt - sim.time)} 秒`;
+      else
+        suitStatus.textContent =
+          p.kills >= SUIT.kills
+            ? `${suitKey}　召唤战衣`
+            : `战衣 ${p.kills}/${SUIT.kills} · 或使用己方据点变身器`;
       if (debug)
         el("fps").textContent =
           Math.round(fps) +
@@ -623,6 +681,7 @@ function frame(now: number) {
   }
 }
 try {
+  selectMap(options.map);
   view = new View(canvas);
   applyPrefs();
 } catch (e) {

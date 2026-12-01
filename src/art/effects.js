@@ -8,6 +8,7 @@ const DUST = new THREE.Color(0x8d806c);
 const SMOKE = new THREE.Color(0x56534b);
 const RED = new THREE.Color(0xffa476);
 const BLUE = new THREE.Color(0xf4e4a7);
+const PULSE = new THREE.Color(0x86ffda);
 
 function meshPool(scene, material) {
   const mesh = new THREE.InstancedMesh(
@@ -122,7 +123,8 @@ export class Effects {
         length,
         age: 0,
         own,
-        color: event.team === "red" ? RED : BLUE,
+        color:
+          weapon === "suit-pulse" ? PULSE : event.team === "red" ? RED : BLUE,
       });
     }
     if (!own || shell) {

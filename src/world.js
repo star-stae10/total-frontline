@@ -11,6 +11,13 @@ import {
   TEAM_COLORS,
 } from "./art/models.js";
 import { Effects } from "./art/effects.js";
+import {
+  animateSuit,
+  makeSuit,
+  makeSuitStation,
+  SUIT_BODY_REVEAL,
+} from "./art/suit.js";
+import { SUIT } from "./logic/suit.js";
 
 const QUALITY = {
   low: { pixelRatio: 0.82, distance: 540 },
@@ -111,6 +118,11 @@ function waveFlag(flag, elapsed, owner) {
 
 function makeFacility(scene, info) {
   const { kind } = info;
+  if (kind === "suit-station") {
+    const station = makeSuitStation(info.team ?? "neutral");
+    scene.add(station.group);
+    return { ...station, rotors: [] };
+  }
   const group = new THREE.Group();
   const symbol = new THREE.Group();
   group.add(symbol);
@@ -265,6 +277,7 @@ function makeMuzzle(scene) {
 export class View {
   constructor(canvas) {
     this.canvas = canvas;
+    this.layout = MAP;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -403,8 +416,17 @@ export class View {
     if (menu) {
       const slide = Math.sin(this.elapsed * 0.105);
       const lift = Math.sin(this.elapsed * 0.09 + 0.5);
-      camera.position.set(-111 + slide * 6.5, 61 + lift * 1.6, 159 + slide * 4);
-      camera.lookAt(-27 + slide * 2, 13, -112);
+      if (this.layout?.id === "city") {
+        camera.position.set(-238 + slide * 8, 128 + lift * 2, 237 + slide * 4);
+        camera.lookAt(15, 14, -70);
+      } else {
+        camera.position.set(
+          -111 + slide * 6.5,
+          61 + lift * 1.6,
+          159 + slide * 4,
+        );
+        camera.lookAt(-27 + slide * 2, 13, -112);
+      }
     } else {
       camera.position.set(state.x ?? 0, state.y ?? 5, state.z ?? 0);
       camera.rotation.set(state.pitch ?? 0, state.yaw ?? 0, 0, "YXZ");
@@ -413,25 +435,46 @@ export class View {
         const forward = camera.getWorldDirection(new THREE.Vector3());
         const yaw = state.yaw ?? 0;
         const helicopter = state.air === "helicopter";
-        const chase = helicopter
-          ? 11.5
-          : state.tankId
-            ? 9
-            : state.air
-              ? 4.2
-              : 3.8;
-        const side = helicopter ? 1.4 : state.air || state.tankId ? 0 : 0.78;
+        const suit = state.air === "suit";
+        const chase =
+          state.assemblingSuit || suit
+            ? 5.2
+            : helicopter
+              ? 11.5
+              : state.tankId
+                ? 9
+                : state.air
+                  ? 4.2
+                  : 3.8;
+        const side = helicopter
+          ? 1.4
+          : suit
+            ? 1.08
+            : state.air || state.tankId
+              ? 0
+              : 0.78;
+        const lift = suit
+          ? Math.max(
+              0.3 + heightAt(eye.x, eye.z) - eye.y,
+              1.1 - forward.y * chase,
+            )
+          : state.air
+            ? chase * 0.32
+            : 1.2;
         const offset = new THREE.Vector3(
           Math.sin(yaw) * chase + Math.cos(yaw) * side,
-          state.air ? chase * 0.32 : 1.2,
+          lift,
           Math.cos(yaw) * chase - Math.sin(yaw) * side,
         );
         const distance = offset.length();
         offset.divideScalar(distance);
         const clear = groundRay(eye, offset, distance);
         camera.position.addScaledVector(offset, Math.max(0, clear - 0.22));
-        const aim = groundRay(eye, forward, 155);
-        camera.lookAt(eye.addScaledVector(forward, Math.max(0.24, aim)));
+        if (state.assemblingSuit) camera.lookAt(eye);
+        else {
+          const aim = groundRay(eye, forward, 155);
+          camera.lookAt(eye.addScaledVector(forward, Math.max(0.24, aim)));
+        }
       }
     }
     camera.updateMatrixWorld();
@@ -485,6 +528,10 @@ export class View {
       if (
         (soldier === sim.player &&
           (state.air === "helicopter" ||
+            state.air === "suit" ||
+            (sim.suit.assembly &&
+              (sim.time - sim.suit.assembly.startedAt) / SUIT.assembly >=
+                SUIT_BODY_REVEAL) ||
             (!state.thirdPerson && state.air !== "drone"))) ||
         soldier.hp <= 0 ||
         soldier.tankId ||
@@ -687,6 +734,39 @@ export class View {
     }
   }
 
+  animateSuit(sim, state) {
+    const craft = sim?.airSupport.active;
+    const assembly = sim?.suit.assembly;
+    const active = craft?.kind === "suit";
+    if (!assembly && !(active && state.thirdPerson)) {
+      if (this.suitModel) this.suitModel.group.visible = false;
+      return;
+    }
+    const player = sim.player;
+    if (this.suitModel?.team !== player.team) {
+      if (this.suitModel) {
+        this.scene.remove(this.suitModel.group);
+        disposeScene(this.suitModel.group);
+      }
+      this.suitModel = { ...makeSuit(player.team), team: player.team };
+      this.scene.add(this.suitModel.group);
+    }
+    this.suitModel.group.visible = true;
+    this.suitModel.group.position.set(player.x, player.y, player.z);
+    this.suitModel.group.rotation.y = assembly?.yaw ?? craft.yaw;
+    animateSuit(this.suitModel, {
+      progress: assembly ? (sim.time - assembly.startedAt) / SUIT.assembly : 1,
+      active,
+      elapsed: sim.time,
+      flying: craft?.flying,
+      moving: player.moving,
+      pitch: craft?.pitch,
+      roll: craft?.roll,
+      thrust: craft?.thrust,
+      firing: active && sim.time - craft.shotAt < 0.14,
+    });
+  }
+
   animateWeapon(sim, state, dt, ownFlash) {
     const optics = this.optics;
     const selected = state.weapon ?? sim?.player?.weapon ?? "rifle";
@@ -790,9 +870,11 @@ export class View {
         point ? point.owner : flag.team,
       );
     }
-    this.terrain.water.material.uniforms.time.value = this.elapsed;
+    if (this.terrain.water)
+      this.terrain.water.material.uniforms.time.value = this.elapsed;
     this.animateForces(menu ? null : sim, cameraState);
     this.animateFacilities(menu ? null : sim, cameraState);
+    this.animateSuit(menu ? null : sim, cameraState);
     const flash = this.effects.update(menu ? null : sim, cameraState, dt);
     const showWeapon = this.animateWeapon(
       sim,

@@ -10,7 +10,7 @@ const PLATE = 0x3c4643;
 const SAND = 0x8d8466;
 const GLOVE = 0x393a33;
 
-class Model {
+export class Model {
   constructor() {
     this.parts = [];
   }

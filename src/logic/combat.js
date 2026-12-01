@@ -17,10 +17,11 @@ import {
 } from "./spatial.js";
 import { reinforcementDelay } from "./rules.js";
 import { destroyAircraft, leaveAir } from "./air.js";
+import { destroySuit } from "./suit.js";
 
 function playerVehicle(battle) {
   const air = battle.airSupport.active;
-  if (air?.kind === "helicopter") return air;
+  if (air && air.kind !== "drone") return air;
   return battle.tanks.find((tank) => tank.id === battle.player.tankId);
 }
 
@@ -64,7 +65,10 @@ export function damage(battle, target, amount, attacker, weapon = "unknown") {
     target.deaths++;
     battle.teamStats[target.team].deaths++;
     target.respawnAt = battle.time + reinforcementDelay(battle, target);
-    if (target.isPlayer) leaveAir(battle, true);
+    if (target.isPlayer) {
+      battle.suit.assembly = null;
+      leaveAir(battle, true);
+    }
     if (target.tankId) battle.leaveTank(target, false);
     if (target.facilityId) battle.leaveFacility(target);
     if (target.slots[0]) battle.placeDrop(target, target.slots[0], false);
@@ -100,6 +104,8 @@ export function damage(battle, target, amount, attacker, weapon = "unknown") {
           ? `${attacker.name} 击倒了 ${target.name}`
           : `${target.name} 阵亡`,
     });
+  } else if (target.kind === "suit") {
+    destroySuit(battle, target, attacker);
   } else if (target.kind === "helicopter" || target.kind === "drone") {
     destroyAircraft(battle, target, attacker);
   } else {
@@ -162,7 +168,7 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
       target.id === shooterId ||
       target.hp <= 0 ||
       target.tankId ||
-      (target.isPlayer && air?.kind === "helicopter")
+      (target.isPlayer && air && air.kind !== "drone")
     )
       continue;
     const bounds = soldierHit(origin, direction, target, limit);
@@ -197,6 +203,31 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
     head,
     distance: limit,
   };
+}
+
+export function shootSuit(battle, craft) {
+  if (craft.shots <= 0 || craft.fireAt > battle.time) return;
+  const player = battle.player;
+  const origin = { x: craft.x, y: craft.y + 0.49, z: craft.z };
+  const trace = projectileHit(
+    battle,
+    origin,
+    directionAt(craft.yaw, craft.pitch),
+    135,
+    player.id,
+  );
+  craft.shots--;
+  craft.fireAt = battle.time + 0.32;
+  craft.shotAt = battle.time;
+  battle.emit("shot", origin, {
+    sourceId: player.id,
+    team: player.team,
+    weapon: "suit-pulse",
+    toX: trace.x,
+    toY: trace.y,
+    toZ: trace.z,
+  });
+  damage(battle, trace.victim, 46, player, "suit-pulse");
 }
 
 export function shootSoldier(battle, soldier) {

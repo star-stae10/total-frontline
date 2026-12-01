@@ -17,6 +17,7 @@ import {
 import {
   damage,
   shootSoldier,
+  shootSuit,
   startReload,
   throwGrenade,
   updateProjectiles,
@@ -49,10 +50,27 @@ import {
   leaveAir,
 } from "./logic/air.js";
 
+import {
+  advanceSuitAssembly,
+  beginSuit,
+  endSuit,
+  flySuit,
+  SUIT,
+} from "./logic/suit.js";
+import { getMap, selectMap } from "./map.js";
+
 export { LOADOUTS, WEAPONS };
 export const FIXED_STEP = STEP;
 
-const actionKeys = ["interact", "drop", "grenade", "jump", "reload", "shoot"];
+const actionKeys = [
+  "interact",
+  "drop",
+  "grenade",
+  "jump",
+  "reload",
+  "shoot",
+  "suit",
+];
 const number = (value, fallback, min, max) =>
   typeof value === "number" && Number.isFinite(value)
     ? clamp(value, min, max)
@@ -63,6 +81,7 @@ function optionsFor(options) {
   const team = options.team === "red" ? "red" : "blue";
   return {
     ...options,
+    map: getMap(options.map).id,
     team,
     blue: Math.floor(number(options.blue, 30, team === "blue" ? 1 : 0, 150)),
     red: Math.floor(number(options.red, 30, team === "red" ? 1 : 0, 150)),
@@ -133,6 +152,8 @@ class Soldier {
 export class Battle {
   constructor(options = {}) {
     this.options = optionsFor(options);
+    this.layout = selectMap(this.options.map);
+    this.suit = { assembly: null, readyAt: 0 };
     this.random = randomSource(this.options.seed);
     this.time = 0;
     this.tick = 0;
@@ -252,6 +273,7 @@ export class Battle {
   }
 
   spawnChoices(team = this.options.team) {
+    selectMap(this.options.map);
     return spawnChoices(this, team);
   }
 
@@ -269,9 +291,11 @@ export class Battle {
   }
 
   damage(target, amount, attacker, weapon) {
+    selectMap(this.options.map);
     return damage(this, target, amount, attacker, weapon);
   }
   leaveTank(soldier = this.player, safely = true) {
+    selectMap(this.options.map);
     return leaveTank(this, soldier, safely);
   }
   destroyTank(tank, attacker) {
@@ -298,6 +322,15 @@ export class Battle {
       roles.E.push("mortar");
     }
     for (const point of this.points) {
+      const station = openPosition(this, { x: point.x - 9, z: point.z - 8 });
+      if (station)
+        facilities.push({
+          ...station,
+          id: `${point.id}-suit-station`,
+          pointId: point.id,
+          kind: "suit-station",
+          team: point.owner,
+        });
       for (const [index, kind] of (roles[point.id] ?? []).entries()) {
         const origin = { x: point.x + 6 + index * 12, z: point.z + 9 };
         const position = openPosition(this, origin);
@@ -378,6 +411,7 @@ export class Battle {
       !soldier.tankId &&
       !soldier.facilityId &&
       !this.airSupport.active &&
+      !this.suit.assembly &&
       this.facilities.some(
         (item) =>
           item.kind === "supply" &&
@@ -402,7 +436,10 @@ export class Battle {
   }
 
   availableInteraction(soldier) {
-    if (soldier.hp <= 0) return null;
+    if (soldier.hp <= 0 || (soldier.isPlayer && this.suit.assembly))
+      return null;
+    if (soldier.isPlayer && this.airSupport.active?.kind === "suit")
+      return { kind: "leave-suit", label: "E 脱离战衣" };
     if (soldier.tankId) return { kind: "leave-tank", label: "E 离开坦克" };
     if (soldier.facilityId)
       return {
@@ -433,10 +470,17 @@ export class Battle {
       };
     const facility = this.facilities.find(
       (item) =>
+        (item.kind !== "suit-station" || soldier.isPlayer) &&
+        (item.kind !== "suit-station" || Math.abs(soldier.y - item.y) < 2.8) &&
         item.team === soldier.team &&
         !item.driverId &&
         distanceSquared(soldier, item) <
-          (item.kind === "supply" ? 7.5 : 3.7) ** 2,
+          (item.kind === "supply"
+            ? 7.5
+            : item.kind === "suit-station"
+              ? SUIT.stationRange
+              : 3.7) **
+            2,
     );
     if (!facility) return null;
     return {
@@ -445,7 +489,9 @@ export class Battle {
       label:
         facility.kind === "supply"
           ? "E 补充弹药"
-          : `E 使用${WEAPONS[facility.kind].name}`,
+          : facility.kind === "suit-station"
+            ? "E 使用变身器"
+            : `E 使用${WEAPONS[facility.kind].name}`,
     };
   }
 
@@ -478,6 +524,8 @@ export class Battle {
     const option = this.availableInteraction(soldier);
     if (!option) return;
     const { kind, item } = option;
+    if (kind === "suit-station") beginSuit(this, item);
+    if (kind === "leave-suit") endSuit(this);
     if (kind === "enter-air") enterAir(this, item);
     if (kind === "leave-air") leaveAir(this);
     if (kind === "tank") enterTank(this, soldier, item);
@@ -518,6 +566,7 @@ export class Battle {
 
   step(dt, input = {}) {
     if (this.paused || this.winner || !Number.isFinite(dt) || dt < 0) return;
+    selectMap(this.options.map);
     for (const key of actionKeys) {
       if (input[key] && !this.inputState[key]) this.pending[key] = true;
       this.inputState[key] = Boolean(input[key]);
@@ -569,7 +618,16 @@ export class Battle {
       moveZ: number(input.moveZ, 0, -1, 1),
     };
     const wasFlying = Boolean(this.airSupport.active);
+    if (advanceSuitAssembly(this)) return;
     if (actions.interact) this.interact(soldier);
+    if (actions.suit) beginSuit(this);
+    if (this.suit.assembly) return;
+    if (this.airSupport.active?.kind === "suit") {
+      flySuit(this, controls, input, actions, { yaw, pitch }, STEP);
+      if (this.airSupport.active && (input.shoot || actions.shoot))
+        shootSuit(this, this.airSupport.active);
+      return;
+    }
     if (this.airSupport.active) {
       flyAir(this, controls, input, actions, { yaw, pitch }, STEP);
       return;

@@ -140,6 +140,7 @@ export class Controls {
       reload: tap("reload"),
       interact: tap("interact"),
       grenade: tap("grenade"),
+      suit: tap("suit"),
       drop: tap("drop"),
       slot: tap("primary") ? 1 : tap("secondary") ? 2 : this.wheelSlot,
     };

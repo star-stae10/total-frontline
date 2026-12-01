@@ -54,28 +54,31 @@ function faceColor(x, y, z, slope, random) {
   return tintA;
 }
 
-function terrainTile(left, top, material, random) {
+function terrainTile(left, top, material, random, grid = GRID) {
   const positions = [];
   const colors = [];
   function triangle(a, b, c) {
-    const color = faceColor(
-      (a[0] + b[0] + c[0]) / 3,
-      (a[1] + b[1] + c[1]) / 3,
-      (a[2] + b[2] + c[2]) / 3,
-      Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]),
-      random,
-    );
+    const color =
+      MAP.id === "city"
+        ? tintA.setHex(0x697063).multiplyScalar(0.89 + random() * 0.17)
+        : faceColor(
+            (a[0] + b[0] + c[0]) / 3,
+            (a[1] + b[1] + c[1]) / 3,
+            (a[2] + b[2] + c[2]) / 3,
+            Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]),
+            random,
+          );
     positions.push(...a, ...b, ...c);
     for (let index = 0; index < 3; index++)
       colors.push(color.r, color.g, color.b);
   }
-  const columns = TILE / GRID;
+  const columns = TILE / grid;
   const verts = [];
   for (let j = 0; j <= columns; j++) {
     const row = [];
-    const z = top + j * GRID;
+    const z = top + j * grid;
     for (let i = 0; i <= columns; i++) {
-      const x = left + i * GRID;
+      const x = left + i * grid;
       row.push([x, terrainAt(x, z), z]);
     }
     verts.push(row);
@@ -256,6 +259,122 @@ function makeRoads(random) {
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(makeGeometry(positions, colors), material);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function makeCityStreets(random) {
+  const positions = [];
+  const colors = [];
+  const pavement = new THREE.Color();
+  const quad = (x, z, w, d, lift, color) => {
+    const left = x - w / 2;
+    const right = x + w / 2;
+    const top = z - d / 2;
+    const bottom = z + d / 2;
+    const a = [left, drawHeight(left, top) + lift, top];
+    const b = [left, drawHeight(left, bottom) + lift, bottom];
+    const c = [right, drawHeight(right, top) + lift, top];
+    const e = [right, drawHeight(right, bottom) + lift, bottom];
+    positions.push(...a, ...b, ...c, ...c, ...b, ...e);
+    pavement.setHex(color);
+    for (let i = 0; i < 6; i++) colors.push(pavement.r, pavement.g, pavement.b);
+  };
+
+  for (const { x, z, w, d, kind } of MAP.blocks) {
+    quad(x, z, w, d, 0.09, 0x858680);
+    quad(x, z, w - 9, d - 9, 0.11, kind === "park" ? 0x697454 : 0x99958a);
+    if (kind === "park") {
+      quad(x, z, w - 9, 5, 0.13, 0xb0a48b);
+      quad(x, z, 5, d - 9, 0.13, 0xb0a48b);
+    }
+  }
+
+  for (const { width, coordinates, crossings } of ROADS) {
+    const [[x1, z1], [x2, z2]] = coordinates;
+    const horizontal = z1 === z2;
+    const start = horizontal ? x1 : z1;
+    const end = horizontal ? x2 : z2;
+    const across = horizontal ? z1 : x1;
+    const strip = (along, offset, length, breadth, lift, color) => {
+      if (horizontal)
+        quad(along, across + offset, length, breadth, lift, color);
+      else quad(across + offset, along, breadth, length, lift, color);
+    };
+    for (let at = start; at < end; at += 12) {
+      const length = Math.min(12, end - at);
+      strip(
+        at + length / 2,
+        0,
+        length,
+        width,
+        horizontal ? 0.06 : 0.065,
+        random() > 0.5 ? 0x555c5c : 0x575d5e,
+      );
+    }
+    for (let at = start + 5; at < end - 5; at += 10) {
+      if (crossings.some((crossing) => Math.abs(at - crossing) < 23)) continue;
+      strip(at, 0, 4.8, width > 20 ? 0.26 : 0.18, 0.08, 0xd6bd78);
+      for (const side of [-1, 1])
+        strip(at, (width / 2 - 1.45) * side, 10, 0.12, 0.08, 0xaab2a8);
+    }
+    for (const crossing of crossings) {
+      const crossWidth = crossing === 0 ? 26 : 18;
+      for (const side of [-1, 1]) {
+        for (
+          let offset = 3 - width / 2;
+          offset <= width / 2 - 2;
+          offset += 1.55
+        )
+          strip(
+            crossing + side * (crossWidth / 2 + 2.9),
+            offset,
+            3.5,
+            0.72,
+            0.08,
+            0xc4c3ae,
+          );
+        strip(
+          crossing + side * (crossWidth / 2 + 6.6),
+          (side * width) / 4,
+          0.19,
+          width / 2 - 2.2,
+          0.08,
+          0xc4c3ae,
+        );
+      }
+    }
+  }
+
+  for (const { x, z, w, d, kind } of MAP.districts) {
+    const plaza = kind === "plaza";
+    const base = kind === "base";
+    quad(x, z, w, d, 0.17, plaza ? 0xa8a49a : base ? 0x777d79 : 0x8b8a80);
+    if (plaza) {
+      quad(x, z, 65, 65, 0.18, 0xbcb6a5);
+      quad(x, z, 58, 58, 0.19, 0xa39e91);
+      for (let offset = -24; offset <= 24; offset += 8) {
+        quad(x + offset, z, 0.16, 58, 0.2, 0x8c8b80);
+        quad(x, z + offset, 58, 0.16, 0.2, 0x8c8b80);
+      }
+    } else {
+      quad(x, z - d / 2 + 2, w - 4, 0.19, 0.19, 0xb6ae93);
+      quad(x, z + d / 2 - 2, w - 4, 0.19, 0.19, 0xb6ae93);
+    }
+  }
+
+  for (const { x, z } of Object.values(MAP.bases)) {
+    const pad = x + Math.sign(-x) * 13;
+    quad(pad, z + 13, 9, 9, 0.19, 0x565e5e);
+    quad(pad - 1.4, z + 13, 0.43, 4.6, 0.2, 0xd4c480);
+    quad(pad + 1.4, z + 13, 0.43, 4.6, 0.2, 0xd4c480);
+    quad(pad, z + 13, 3.2, 0.42, 0.2, 0xd4c480);
+  }
+
+  const mesh = new THREE.Mesh(
+    makeGeometry(positions, colors),
+    new THREE.MeshLambertMaterial({ vertexColors: true }),
+  );
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -442,14 +561,18 @@ export function buildTerrain(scene) {
   const random = randomFrom(1621);
   const ground = new THREE.Group();
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const city = MAP.id === "city";
   for (let x = -HALF; x < HALF; x += TILE) {
     for (let z = -HALF; z < HALF; z += TILE) {
-      ground.add(terrainTile(x, z, material, random));
+      ground.add(terrainTile(x, z, material, random, city ? 10 : GRID));
     }
   }
   const sky = makeSky();
-  const water = makeWater();
+  const water = city ? null : makeWater();
   const mountains = makeMountains(random);
-  scene.add(ground, makeRoads(random), water, mountains, sky);
-  return { sky, water, mountains };
+  const roads = city ? makeCityStreets(random) : makeRoads(random);
+  scene.add(ground, roads);
+  if (water) scene.add(water);
+  scene.add(mountains, sky);
+  return { sky, water, mountains, ground, roads };
 }

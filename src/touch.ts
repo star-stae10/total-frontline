@@ -39,7 +39,7 @@ export class TouchInput {
         ${button("grenade", "手雷")}${button("drop", "丢枪")}${button("supply", "配装")}
         ${button("swap", "切枪")}${button("reload", "换弹")}${button("interact", "交互")}
         ${button("jump", "跳跃")}${button("crouch", "蹲伏")}${button("shoot", "开火", "touch-fire")}
-        ${button("aim", "瞄准")}
+        ${button("aim", "瞄准")}${button("suit", "战衣")}
       </div>`;
     this.stick = this.panel.querySelector<HTMLElement>(".touch-stick")!;
     this.thumb = this.stick.querySelector<HTMLElement>("i")!;

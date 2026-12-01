@@ -1,3 +1,5 @@
+import { CITY } from "./map-city.js";
+
 const SIZE = 1000;
 const WATER = 0.45;
 const BRIDGE_HEIGHT = 2.9;
@@ -15,14 +17,14 @@ const points = [
   { id: "E", name: "装甲仓库", x: 177, z: -211, owner: "red", radius: 26 },
 ];
 
-export function riverXAt(z) {
+function frontierRiverXAt(z) {
   return 18 * Math.sin((z + 12) / 102) + 6 * Math.sin((z + 12) / 37);
 }
 
-export const BRIDGES = [
+const frontierBridges = [
   {
     id: "north",
-    x: riverXAt(-236),
+    x: frontierRiverXAt(-236),
     z: -236,
     w: 91,
     d: 13,
@@ -32,7 +34,7 @@ export const BRIDGES = [
   { id: "central", x: 0, z: -12, w: 94, d: 17, y: BRIDGE_HEIGHT, minor: false },
   {
     id: "south",
-    x: riverXAt(233),
+    x: frontierRiverXAt(233),
     z: 233,
     w: 91,
     d: 13,
@@ -41,13 +43,14 @@ export const BRIDGES = [
   },
 ];
 
+/** @param {number[][]} coordinates */
 const road = (width, coordinates, style = "gravel") => ({
   width,
   coordinates,
   style,
 });
 
-export const ROADS = [
+const frontierRoads = [
   road(
     11,
     [
@@ -73,8 +76,8 @@ export const ROADS = [
     [-244, -214],
     [-153, -249],
     [-86, -239],
-    [BRIDGES[0].x - 45, -236],
-    [BRIDGES[0].x + 45, -236],
+    [frontierBridges[0].x - 45, -236],
+    [frontierBridges[0].x + 45, -236],
     [108, -233],
     [177, -211],
     [286, -141],
@@ -87,8 +90,8 @@ export const ROADS = [
     [-173, 146],
     [-132, 186],
     [-81, 223],
-    [BRIDGES[2].x - 45, 233],
-    [BRIDGES[2].x + 45, 233],
+    [frontierBridges[2].x - 45, 233],
+    [frontierBridges[2].x + 45, 233],
     [124, 207],
     [230, 158],
     [300, 128],
@@ -306,7 +309,7 @@ const obstacles = [
   ),
 ];
 
-for (const bridge of BRIDGES) {
+for (const bridge of frontierBridges) {
   for (const sign of [-1, 1]) {
     obstacles.push(
       obstacle(
@@ -322,8 +325,6 @@ for (const bridge of BRIDGES) {
   }
 }
 
-export const MAP = { size: SIZE, bases, points, obstacles, water: WATER };
-
 const groundPads = [
   [-376, 2, 45, 8.0],
   [376, -4, 45, 7.5],
@@ -338,8 +339,8 @@ function ease(from, to, value) {
   return t * t * (3 - 2 * t);
 }
 
-export function terrainAt(x, z) {
-  const riverDistance = Math.abs(x - riverXAt(z));
+function frontierTerrainAt(x, z) {
+  const riverDistance = Math.abs(x - frontierRiverXAt(z));
   const westWall =
     28 * Math.exp(-(((x + 483) / 103) ** 2 + ((z + 200) / 270) ** 2));
   const eastWall =
@@ -371,7 +372,7 @@ export function terrainAt(x, z) {
   const bankBlend = ease(13, 34, riverDistance);
   land = rapid + (land - rapid) * bankBlend;
 
-  for (const { x: bx, z: bz, w, d, y } of BRIDGES) {
+  for (const { x: bx, z: bz, w, d, y } of frontierBridges) {
     const across = Math.abs(x - bx);
     const along = Math.abs(z - bz);
     const abutment =
@@ -383,13 +384,58 @@ export function terrainAt(x, z) {
   return land;
 }
 
-export function heightAt(x, z) {
-  for (const { x: bx, z: bz, w, d, y } of BRIDGES) {
+function frontierHeightAt(x, z) {
+  for (const { x: bx, z: bz, w, d, y } of frontierBridges) {
     if (Math.abs(x - bx) <= w / 2 && Math.abs(z - bz) <= d / 2) return y;
   }
-  return terrainAt(x, z);
+  return frontierTerrainAt(x, z);
+}
+
+const frontier = {
+  id: "frontier",
+  name: "边境战场",
+  size: SIZE,
+  bases,
+  points,
+  obstacles,
+  water: WATER,
+  riverXAt: frontierRiverXAt,
+  roads: frontierRoads,
+  bridges: frontierBridges,
+  terrainAt: frontierTerrainAt,
+  heightAt: frontierHeightAt,
+};
+
+export const MAPS = { frontier, city: CITY };
+
+export function getMap(id) {
+  return id === "city" ? CITY : frontier;
+}
+
+/** @type {ReturnType<typeof getMap>} */
+export let MAP = frontier;
+export let ROADS = frontierRoads;
+export let BRIDGES = frontierBridges;
+
+export function selectMap(id) {
+  MAP = getMap(id);
+  ROADS = MAP.roads;
+  BRIDGES = MAP.bridges;
+  return MAP;
+}
+
+export function terrainAt(x, z) {
+  return MAP.terrainAt(x, z);
+}
+
+export function heightAt(x, z) {
+  return MAP.heightAt(x, z);
+}
+
+export function riverXAt(z) {
+  return frontierRiverXAt(z);
 }
 
 export function riverDepthAt(x, z) {
-  return Math.max(0, WATER - heightAt(x, z));
+  return MAP.water === null ? 0 : Math.max(0, MAP.water - heightAt(x, z));
 }

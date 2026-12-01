@@ -320,13 +320,177 @@ function building(batch, prop, y, main, trim) {
   }
 }
 
+function cityBuilding(batch, prop, y, main, trim) {
+  const { x, z, w, d, h, kind } = prop;
+  if (kind === "city-monument") {
+    batch.box(x, y + 0.38, z, w, 0.77, d, CONCRETE);
+    batch.box(x, y + 0.93, z, w * 0.75, 0.6, d * 0.74, 0x827f71);
+    batch.box(x, y + h * 0.38, z, w * 0.37, h * 0.52, d * 0.38, 0xaeaa9a);
+    batch.add(
+      "rock",
+      x,
+      y + h * 0.77,
+      z,
+      w * 0.44,
+      h * 0.45,
+      d * 0.46,
+      0x738783,
+      Math.PI / 5,
+      0.23,
+      -0.28,
+    );
+    return;
+  }
+
+  const civic = kind === "city-hall" || kind === "city-hospital";
+  const market = kind === "city-market";
+  const station = kind === "city-station";
+  const body = h - (market ? 1.65 : station ? 1.24 : 1.02);
+  const wall = civic ? 0xb2a892 : main;
+  const frame = civic ? 0x888878 : trim;
+  const glass = kind === "city-hospital" ? 0x4e7077 : WINDOW;
+  batch.box(x, y + body / 2 - 0.4, z, w, body + 0.8, d, wall);
+  batch.box(x, y + 1.76, z, w + 0.16, 3.15, d + 0.16, frame);
+  batch.box(x, y + body - 0.1, z, w + 0.53, 0.5, d + 0.55, CONCRETE);
+  if (station || market) {
+    batch.add("gable", x, y + body, z, w + 0.55, h - body, d + 0.54, trim);
+  } else {
+    batch.box(x, y + h - 0.55, z, w * 0.93, 0.72, d * 0.89, frame);
+    batch.box(
+      x - w * 0.21,
+      y + h - 0.23,
+      z + d * 0.18,
+      w * 0.29,
+      0.41,
+      d * 0.41,
+      DARK,
+    );
+    for (const side of [-1, 1]) {
+      batch.box(
+        x + side * (w / 2 - 0.25),
+        y + body + 0.26,
+        z,
+        0.34,
+        0.58,
+        d,
+        frame,
+      );
+      batch.box(
+        x,
+        y + body + 0.26,
+        z + side * (d / 2 - 0.25),
+        w,
+        0.58,
+        0.34,
+        frame,
+      );
+    }
+  }
+
+  for (const horizontal of [true, false]) {
+    const breadth = horizontal ? w : d;
+    const depth = horizontal ? d : w;
+    for (const side of [-1, 1]) {
+      const facade = (along, height, offset, width, rise, thickness, color) => {
+        const outside = side * (depth / 2 + offset);
+        if (horizontal)
+          batch.box(
+            x + along,
+            y + height,
+            z + outside,
+            width,
+            rise,
+            thickness,
+            color,
+          );
+        else
+          batch.box(
+            x + outside,
+            y + height,
+            z + along,
+            thickness,
+            rise,
+            width,
+            color,
+          );
+      };
+      const floors = Math.max(1, Math.floor((body - 4.1) / 3.3));
+      const step = (body - 4.05) / floors;
+      for (let floor = 0; floor < floors; floor++) {
+        const center = 3.55 + (floor + 0.5) * step;
+        facade(0, center, 0.05, breadth * 0.9, step * 0.53, 0.16, glass);
+        facade(
+          0,
+          center - step * 0.29,
+          0.13,
+          breadth * 0.92,
+          0.13,
+          0.33,
+          frame,
+        );
+      }
+      const bays = Math.max(4, Math.floor(breadth / 3.7));
+      for (let index = 0; index <= bays; index++) {
+        const along = (index / bays - 0.5) * breadth * 0.91;
+        facade(
+          along,
+          (body + 3.2) / 2,
+          0.19,
+          civic ? 0.34 : 0.23,
+          body - 3.4,
+          0.34,
+          civic ? CONCRETE : frame,
+        );
+      }
+      for (const offset of [-0.27, 0.27])
+        facade(breadth * offset, 1.79, 0.14, breadth * 0.31, 1.64, 0.23, glass);
+
+      if (horizontal && side === 1) {
+        facade(0, 1.54, 0.18, civic || station ? 4.9 : 2.65, 2.65, 0.31, DARK);
+        facade(
+          0,
+          2.98,
+          0.9,
+          breadth * 0.67,
+          0.21,
+          2.4,
+          market ? 0xad6852 : frame,
+        );
+        if (market) {
+          for (let index = -3; index <= 3; index++)
+            facade(
+              index * breadth * 0.09,
+              2.89,
+              2.08,
+              breadth * 0.044,
+              0.15,
+              0.16,
+              0xd3ba88,
+            );
+        }
+        if (civic || station) {
+          const signWidth = civic ? 3.6 : 5.2;
+          facade(0, body - 2.05, 0.28, signWidth, 1.34, 0.4, frame);
+          facade(0, body - 2.05, 0.52, signWidth - 0.42, 0.94, 0.14, 0xd4c9a7);
+          if (kind === "city-hospital") {
+            facade(0, body - 2.05, 0.64, 1.5, 0.25, 0.13, 0xaf5b4f);
+            facade(0, body - 2.05, 0.64, 0.25, 0.85, 0.13, 0xaf5b4f);
+          }
+        }
+      }
+    }
+  }
+}
+
 function renderProp(batch, shadeBatch, prop, random) {
   if (prop.kind === "rail") return;
   const { kind, x, z, w, d, h, palette } = prop;
   const y = visibleHeight(x, z);
   const main = PLASTER[palette];
   const trim = TRIM[palette];
-  if (kind === "sandbag") {
+  if (kind.startsWith("city-")) {
+    cityBuilding(batch, prop, y, main, trim);
+  } else if (kind === "sandbag") {
     const rotate = w < d ? Math.PI / 2 : 0;
     const span = Math.max(w, d);
     const count = Math.ceil(span / 0.96);
@@ -525,7 +689,7 @@ function renderProp(batch, shadeBatch, prop, random) {
     shadeBatch.add(
       "shadow",
       x + w * 0.25,
-      y + 0.1,
+      y + (MAP.id === "city" ? 0.225 : 0.1),
       z + d * 0.31,
       w * 1.38,
       1,
@@ -827,6 +991,74 @@ function vegetation(woods, details, shade, random) {
   }
 }
 
+function cityDecor(details, woods, shade, random) {
+  const streetlight = (x, z, direction) => {
+    const y = drawHeight(x, z) + 0.13;
+    details.box(x, y + 0.18, z, 0.53, 0.38, 0.53, 0x5c6360);
+    details.add("cylinder", x, y + 2.94, z, 0.19, 5.9, 0.19, 0x525c5e);
+    details.beam(
+      [x, y + 5.62, z],
+      [x, y + 6.35, z + direction * 1.22],
+      0.15,
+      0x596568,
+    );
+    details.box(x, y + 6.34, z + direction * 1.4, 0.55, 0.18, 0.85, 0x5a6667);
+    details.box(x, y + 6.23, z + direction * 1.4, 0.39, 0.05, 0.65, 0xe4d4a4);
+  };
+
+  for (const { x, z, w, d, kind } of MAP.blocks) {
+    for (const side of [-1, 1]) {
+      streetlight(x + side * (w * 0.5 - 5.5), z + side * (d * 0.5 - 1.8), side);
+    }
+    if (kind !== "park") continue;
+    for (const dx of [-0.31, -0.16, 0.16, 0.31]) {
+      for (const dz of [-0.29, 0.29]) {
+        const px = x + dx * w;
+        const pz = z + dz * d;
+        const py = drawHeight(px, pz) + 0.11;
+        const height = 4.6 + random() * 3.5;
+        tree(woods, px, py, pz, height, random() * 6.28, random);
+        shade.add(
+          "shadow",
+          px + 0.6,
+          py + 0.03,
+          pz + 0.7,
+          height * 0.73,
+          1,
+          height * 0.83,
+          0x26322a,
+        );
+      }
+    }
+    const y = drawHeight(x, z);
+    for (const direction of [-1, 1]) {
+      const pz = z + direction * 4;
+      for (const side of [-1, 1]) {
+        details.box(x + side * 11, y + 0.56, pz, 3.4, 0.13, 0.65, 0x86684e);
+        details.box(
+          x + side * 11,
+          y + 0.97,
+          pz + direction * 0.27,
+          3.4,
+          0.42,
+          0.1,
+          0x86684e,
+        );
+        for (const support of [-1, 1])
+          details.box(
+            x + side * 11 + support * 1.29,
+            y + 0.32,
+            pz,
+            0.18,
+            0.47,
+            0.57,
+            0x585e58,
+          );
+      }
+    }
+  }
+}
+
 export function buildScenery(scene) {
   const props = new Batch();
   const shade = new Batch();
@@ -835,7 +1067,8 @@ export function buildScenery(scene) {
   const random = randomFrom(62337);
   for (const prop of MAP.obstacles) renderProp(props, shade, prop, random);
   for (const entry of BRIDGES) bridge(props, entry);
-  vegetation(woods, details, shade, random);
+  if (MAP.id === "city") cityDecor(details, woods, shade, random);
+  else vegetation(woods, details, shade, random);
   const structures = new THREE.Group();
   const shadows = new THREE.Group();
   const foliage = new THREE.Group();

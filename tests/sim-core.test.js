@@ -487,3 +487,67 @@ test("无人机被击落后遥控结束，替换机从原终端出发", () => {
   assert.equal(b.airSupport.active.x, drone.x);
   assert.equal(b.airSupport.active.hp, craft.maxHp);
 });
+
+test("霁光战衣需要三次敌兵击杀，装配完成后才拥有装甲和飞行能力", () => {
+  const b = still({ red: 3, respawn: 30 });
+  b.step(FIXED_STEP, { suit: true });
+  assert.equal(b.suit.assembly, null);
+  for (const soldier of b.soldiers.filter((s) => s.team === "red"))
+    b.damage(soldier, 100, b.player);
+  assert.equal(b.player.kills, 3);
+  b.step(FIXED_STEP);
+  b.step(FIXED_STEP, { suit: true });
+  assert.ok(b.suit.assembly);
+  assert.equal(b.airSupport.active, null);
+  b.step(2.5);
+  const craft = b.airSupport.active;
+  assert.equal(craft.kind, "suit");
+  b.step(0.5, { ascend: true, shoot: true });
+  assert.ok(craft.flying);
+  assert.ok(craft.shots < 24);
+  b.damage(b.player, 20, b.soldiers[1]);
+  assert.equal(b.player.hp, 100);
+  assert.equal(craft.hp, 160);
+  b.damage(craft, 160, b.soldiers[1]);
+  assert.equal(b.airSupport.active, null);
+  assert.equal(b.player.hp, 100);
+  assert.ok(b.suit.readyAt > b.time);
+});
+
+test("己方变身器无需击杀，敌方或中立变身器不可使用", () => {
+  const b = still({ team: "blue" });
+  const neutral = b.facilities.find((f) => f.id === "C-suit-station");
+  const friendly = b.facilities.find((f) => f.id === "A-suit-station");
+  b.step(0.4);
+  snap(b.player, neutral);
+  b.step(0.1, { interact: true });
+  assert.equal(b.suit.assembly, null);
+  b.step(0.5);
+  snap(b.player, friendly);
+  assert.equal(b.player.kills, 0);
+  b.step(0.1, { interact: true });
+  assert.ok(b.suit.assembly);
+  b.damage(b.player, 100);
+  assert.equal(b.suit.assembly, null);
+});
+
+test("城市地图拥有独立据点，切换不同战役时恢复各自空间数据", () => {
+  const city = still({ map: "city", tanks: true });
+  const frontier = still({ map: "frontier" });
+  assert.equal(city.options.map, "city");
+  assert.equal(city.layout.water, null);
+  assert.equal(city.points.length, 5);
+  assert.notDeepEqual(
+    city.points.map((p) => p.name),
+    frontier.points.map((p) => p.name),
+  );
+  assert.equal(
+    city.facilities.filter((item) => item.kind === "suit-station").length,
+    5,
+  );
+  assert.notDeepEqual(city.spawnChoices()[0].x, frontier.spawnChoices()[0].x);
+  city.step(1, { moveZ: -1 });
+  frontier.step(1, { moveZ: 1 });
+  assert.equal(city.elapsed, 1);
+  assert.equal(frontier.elapsed, 1);
+});

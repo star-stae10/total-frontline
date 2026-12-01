@@ -179,7 +179,7 @@ function enemyWithinSight(battle, soldier, body, tank) {
       enemy.team === soldier.team ||
       enemy.hp <= 0 ||
       enemy.tankId ||
-      (enemy.isPlayer && aircraft?.kind === "helicopter") ||
+      (enemy.isPlayer && aircraft && aircraft.kind !== "drone") ||
       enemy.protectedUntil > battle.time
     )
       continue;

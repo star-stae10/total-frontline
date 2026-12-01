@@ -990,3 +990,31 @@ details {
     display: none;
   }
 }
+
+.suit-status {
+  position: absolute;
+  left: 50%;
+  bottom: calc(17% - 27px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 48vw;
+  color: #cce7d8;
+  background: #13211ddb;
+  padding: 4px 8px;
+  text-align: center;
+  font-size: 12px;
+}
+.suit-status:empty {
+  display: none;
+}
+.touch-mode .suit-status {
+  bottom: calc(109px + max(12px, env(safe-area-inset-bottom)));
+}
+@media (orientation: portrait) {
+  .touch-mode .suit-status {
+    bottom: calc(157px + max(12px, env(safe-area-inset-bottom)));
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    max-width: 43vw;
+  }
+}

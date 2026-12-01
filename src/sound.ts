@@ -20,11 +20,13 @@ export class Sound {
   play(type: string, level = 1, weapon = "rifle") {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== "running" || this.gain * level < 0.008) return;
-    const noisy = ["shot", "explosion", "step", "grenade", "engine"].includes(
-      type,
-    );
-    const duration =
-      type === "explosion"
+    const pulse = type === "shot" && weapon === "suit-pulse";
+    const noisy =
+      !pulse &&
+      ["shot", "explosion", "step", "grenade", "engine"].includes(type);
+    const duration = pulse
+      ? 0.17
+      : type === "explosion"
         ? 0.42
         : type === "capture"
           ? 0.32
@@ -56,11 +58,11 @@ export class Sound {
     else {
       source.type = "sine";
       source.frequency.setValueAtTime(
-        type === "hit" ? 1050 : type === "capture" ? 540 : 310,
+        pulse ? 870 : type === "hit" ? 1050 : type === "capture" ? 540 : 310,
         now,
       );
       source.frequency.exponentialRampToValueAtTime(
-        type === "capture" ? 810 : 160,
+        pulse ? 240 : type === "capture" ? 810 : 160,
         now + duration,
       );
     }

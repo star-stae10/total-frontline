@@ -2,13 +2,13 @@ import {
   defaults,
   prefDefaults,
   weapons,
-  pointNames,
   keyNames,
   keyLabel,
   teamName,
   clock,
   escapeText as esc,
 } from "./preferences";
+import { getMap, MAPS } from "./map.js";
 export type Setup = typeof defaults;
 export type Prefs = typeof prefDefaults;
 export const button = (act: string, label: string, cls = "") =>
@@ -16,8 +16,8 @@ export const button = (act: string, label: string, cls = "") =>
 const logo =
   '<span class="emblem" aria-hidden="true"><i></i><i></i><i></i></span>';
 export const mast = `<header class="mast"><div class="brand">${logo}<b>FRONTLINE</b><span>COMMAND</span></div><div class="sys"><i></i> 系统在线 <b>/</b> LOCAL</div></header>`;
-export const home = () =>
-  `${mast}<main class="home"><div class="hero"><div class="kicker"><i></i> SINGLE PLAYER &nbsp; / &nbsp; CONQUEST</div><h1>全面战线<span>TOTAL FRONTLINE</span></h1><p>选择阵营，部署前线，争夺战场控制权。</p><div class="actions">${button("deploy", "<b>▶</b> 快速部署 <span>↗</span>", "primary")}${button("setup", "自定义战役 <span>＋</span>", "secondary")}</div><nav>${button("guide", "操作手册")}${button("armory", "装备图鉴")}${button("history", "战斗记录")}${button("settings", "游戏设置")}</nav></div><section class="theater"><div class="region"><i></i> 战区侦察 <small>LIVE</small></div><div class="region-map"><canvas id="overview" width="250" height="115"></canvas></div><div class="region-caption"><div><small>OPERATION 01</small><strong>边境战场</strong></div><b>5 <small>据点</small></b></div></section></main><footer><span>TF &nbsp; / &nbsp; 战区指挥终端</span><span>单人战役 &nbsp; · &nbsp; 本地运行</span></footer>`;
+export const home = (map: string) =>
+  `${mast}<main class="home"><div class="hero"><div class="kicker"><i></i> SINGLE PLAYER &nbsp; / &nbsp; CONQUEST</div><h1>全面战线<span>TOTAL FRONTLINE</span></h1><p>选择阵营，部署前线，争夺战场控制权。</p><div class="actions">${button("deploy", "<b>▶</b> 快速部署 <span>↗</span>", "primary")}${button("setup", "自定义战役 <span>＋</span>", "secondary")}</div><nav>${button("guide", "操作手册")}${button("armory", "装备图鉴")}${button("history", "战斗记录")}${button("settings", "游戏设置")}</nav></div><section class="theater"><div class="region"><i></i> 战区侦察 <small>LIVE</small></div><div class="region-map"><canvas id="overview" width="250" height="115"></canvas></div><div class="region-caption"><div><small>当前战场</small><strong>${getMap(map).name}</strong></div><b>5 <small>据点</small></b></div></section></main><footer><span>TF &nbsp; / &nbsp; 战区指挥终端</span><span>单人战役 &nbsp; · &nbsp; 本地运行</span></footer>`;
 export const panel = (
   eyebrow: string,
   title: string,
@@ -51,10 +51,14 @@ const check = (k: string, label: string, v: boolean) =>
   `<label class="check"><input name="${k}" type="checkbox" ${v ? "checked" : ""}>${label}</label>`;
 export function setup(o: Setup) {
   const owners = { blue: "蓝军", neutral: "中立", red: "红军" };
+  const maps = Object.fromEntries(
+    Object.values(MAPS).map((map) => [map.id, map.name]),
+  );
+  const points = getMap(o.map).points;
   return panel(
     "BATTLE CONFIGURATION",
     "自定义战役",
-    `<form id="setup"><h3>边境战场 <small>五点争夺</small></h3><div class="formgrid">${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服" }, o.mode)}${select("weapon", "初始装备", weapons, o.weapon)}${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}${num("blue", "蓝军兵力", o.blue, 1, 30)}${num("red", "红军兵力", o.red, 1, 30)}${num("duration", "限时时长（秒）", o.duration, 10, 7200)}${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}${num("seed", "战场随机种子", o.seed, 1, 2147483647)}</div><h3>初始控制权</h3><div class="owners">${pointNames.map((n, i) => select("owner" + i, String.fromCharCode(65 + i) + " " + n, owners, o.owners[i])).join("")}</div><div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("mortar", "启用迫击炮", o.mortar)}${check("friendlyFire", "友军伤害", o.friendlyFire)}${check("overtime", "平局加时", o.overtime)}</div><button class="primary">部署到战场 →</button></form>`,
+    `<form id="setup"><h3>战场部署 <small>五点争夺</small></h3><div class="formgrid">${select("map", "战场地图", maps, o.map)}${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服" }, o.mode)}${select("weapon", "初始装备", weapons, o.weapon)}${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}${num("blue", "蓝军兵力", o.blue, 1, 30)}${num("red", "红军兵力", o.red, 1, 30)}${num("duration", "限时时长（秒）", o.duration, 10, 7200)}${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}${num("seed", "战场随机种子", o.seed, 1, 2147483647)}</div><h3>初始控制权</h3><div class="owners">${points.map((point, i) => select("owner" + i, point.id + " " + point.name, owners, o.owners[i])).join("")}</div><div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("mortar", "启用迫击炮", o.mortar)}${check("friendlyFire", "友军伤害", o.friendlyFire)}${check("overtime", "平局加时", o.overtime)}</div><button class="primary">部署到战场 →</button></form>`,
   );
 }
 export function settings(p: Prefs, back: string) {
@@ -79,7 +83,7 @@ export function guide(p: Prefs) {
   return panel(
     "FIELD MANUAL",
     "操作手册",
-    `<p>进入据点范围即可参与占领。双方同时在场时进度暂停。全面征服需控制五个据点并保持 15 秒，限时争夺以结束时的据点数决定胜负。靠近己方补给箱按交互键补给，按配装键选择武器。</p><p>触屏操作使用左侧摇杆移动，在屏幕右半侧空白处拖动视角。飞行时，「跳跃」和「蹲伏」会切换成「上升」和「下降」。</p><div class="keygrid">${Object.entries(
+    `<p>进入据点范围即可参与占领。双方同时在场时进度暂停。全面征服需控制五个据点并保持 15 秒，限时争夺以结束时的据点数决定胜负。靠近己方补给箱按交互键补给，按配装键选择武器。</p><p>触屏操作使用左侧摇杆移动，在屏幕右半侧空白处拖动视角。飞行时，「跳跃」和「蹲伏」会切换成「上升」和「下降」。击杀三名敌兵可召唤霁光战衣，也可在己方占领的据点使用变身器。</p><div class="keygrid">${Object.entries(
       keyNames,
     )
       .map(

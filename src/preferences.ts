@@ -6,14 +6,8 @@ export const weapons = {
   shotgun: "霰弹枪",
   pistol: "手枪",
 };
-export const pointNames = [
-  "雷达站",
-  "废弃工厂",
-  "中央大桥",
-  "军事机场",
-  "装甲仓库",
-];
 export const defaults = {
+  map: "frontier",
   team: "blue",
   blue: 30,
   red: 30,
@@ -48,6 +42,7 @@ export const keyDefaults = {
   secondary: "Digit2",
   supply: "KeyB",
   camera: "KeyC",
+  suit: "KeyV",
 };
 export const keyNames = {
   forward: "前进",
@@ -67,6 +62,7 @@ export const keyNames = {
   secondary: "副武器",
   supply: "补给站配装",
   camera: "切换第一 / 第三人称",
+  suit: "召唤霁光战衣",
 };
 export const prefDefaults = {
   sensitivity: 1,

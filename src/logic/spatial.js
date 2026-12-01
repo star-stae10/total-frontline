@@ -1,33 +1,46 @@
-import * as world from "../map.js";
+import { MAP, heightAt, riverDepthAt } from "../map.js";
 import { clamp, distanceSquared, TANK } from "./config.js";
 
-export const { MAP, heightAt } = world;
+export { MAP, heightAt };
 const maxCoord = MAP.size / 2;
 const sectorSize = 24;
-const obstacleGrid = new Map();
 const noObstacles = [];
 const gridKey = (x, z) => (x + 100) * 2048 + z + 100;
 const sector = (value) => Math.floor(value / sectorSize);
+const cache = new WeakMap();
+let lastMap;
+let lastData;
 
-for (const obstacle of MAP.obstacles) {
-  for (
-    let x = sector(obstacle.x - obstacle.w / 2);
-    x <= sector(obstacle.x + obstacle.w / 2);
-    x++
-  ) {
+function spatialData() {
+  if (lastMap === MAP) return lastData;
+  lastMap = MAP;
+  lastData = cache.get(MAP);
+  if (lastData) return lastData;
+  const obstacleGrid = new Map();
+  for (const obstacle of MAP.obstacles) {
     for (
-      let z = sector(obstacle.z - obstacle.d / 2);
-      z <= sector(obstacle.z + obstacle.d / 2);
-      z++
+      let x = sector(obstacle.x - obstacle.w / 2);
+      x <= sector(obstacle.x + obstacle.w / 2);
+      x++
     ) {
-      const key = gridKey(x, z);
-      if (!obstacleGrid.has(key)) obstacleGrid.set(key, []);
-      obstacleGrid.get(key).push(obstacle);
+      for (
+        let z = sector(obstacle.z - obstacle.d / 2);
+        z <= sector(obstacle.z + obstacle.d / 2);
+        z++
+      ) {
+        const key = gridKey(x, z);
+        if (!obstacleGrid.has(key)) obstacleGrid.set(key, []);
+        obstacleGrid.get(key).push(obstacle);
+      }
     }
   }
+  lastData = { obstacleGrid, fields: new Map(), walkable: new Map() };
+  cache.set(MAP, lastData);
+  return lastData;
 }
 
 function obstaclesNear(x, z, radius) {
+  const { obstacleGrid } = spatialData();
   const minX = sector(x - radius);
   const maxX = sector(x + radius);
   const minZ = sector(z - radius);
@@ -53,7 +66,7 @@ export function passable(
 ) {
   if (Math.abs(x) + radius > maxCoord || Math.abs(z) + radius > maxCoord)
     return false;
-  if (vehicle && world.riverDepthAt?.(x, z) > 1.05) return false;
+  if (vehicle && riverDepthAt(x, z) > 1.05) return false;
   for (const block of obstaclesNear(x, z, radius)) {
     if (y >= (block.baseY ?? heightAt(block.x, block.z)) + block.h + 0.025)
       continue;
@@ -172,8 +185,9 @@ export function tankHit(origin, direction, tank, limit) {
 
 export function aircraftHit(origin, direction, craft, limit) {
   const helicopter = craft.kind === "helicopter";
-  const radius = helicopter ? 2.6 : 0.85;
-  const height = helicopter ? 1.05 : 0.43;
+  const suit = craft.kind === "suit";
+  const radius = helicopter ? 2.6 : suit ? 0.48 : 0.85;
+  const height = helicopter ? 1.05 : suit ? 0.86 : 0.43;
   return boxHit(
     origin,
     direction,
@@ -183,6 +197,7 @@ export function aircraftHit(origin, direction, craft, limit) {
 }
 
 function forRayObstacles(origin, direction, distance, check) {
+  const { obstacleGrid } = spatialData();
   const visited = new Set();
   for (let length = 0; length < distance + 12; length += 12) {
     const along = Math.min(length, distance);
@@ -260,10 +275,8 @@ const offsets = [
   [-1, 0],
   [0, -1],
 ];
-const fields = new Map();
-const walkable = new Map();
-
 function traversable(vehicle) {
+  const { walkable } = spatialData();
   if (walkable.has(vehicle)) return walkable.get(vehicle);
   const result = new Uint8Array(navWidth * navWidth);
   for (let z = 0; z < navWidth; z++) {
@@ -295,6 +308,7 @@ function neighbors(cell, visit) {
 }
 
 function routeField(goal, vehicle) {
+  const { fields } = spatialData();
   const gx = toGrid(goal.x);
   const gz = toGrid(goal.z);
   const key = `${gx}/${gz}/${vehicle}`;

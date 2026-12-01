@@ -1,7 +1,7 @@
 import { teamName, clock, escapeText as esc, weapons } from "./preferences";
 import { drawMap } from "./cartography";
 export const hud = () =>
-  `<div class="hud"><div id="markers"></div><div class="tophud"><div class="flags" id="flags"></div><div class="time" id="time"></div></div><div class="scope" id="scope" hidden></div><div class="cross">＋</div><div class="hitmark" id="hit" hidden>×</div><div class="damage" id="hurt" hidden></div><div class="tactical"><canvas id="mini" width="182" height="182"></canvas><div>TACTICAL MAP · N ↑</div></div><div class="feed" id="feed"></div><div class="loadout" id="load"></div><div class="interact" id="interact"></div><div class="capture" id="capture"></div><div class="status" id="fps"></div></div><div class="floating" id="float" hidden></div>`;
+  `<div class="hud"><div id="markers"></div><div class="tophud"><div class="flags" id="flags"></div><div class="time" id="time"></div></div><div class="scope" id="scope" hidden></div><div class="cross">＋</div><div class="hitmark" id="hit" hidden>×</div><div class="damage" id="hurt" hidden></div><div class="tactical"><canvas id="mini" width="182" height="182"></canvas><div>TACTICAL MAP · N ↑</div></div><div class="feed" id="feed"></div><div class="loadout" id="load"></div><div class="interact" id="interact"></div><div class="suit-status" id="suit-status"></div><div class="capture" id="capture"></div><div class="status" id="fps"></div></div><div class="floating" id="float" hidden></div>`;
 export const el = (id: string) => document.getElementById(id)!;
 export function flags(s: any) {
   return s.points
@@ -63,14 +63,17 @@ export function refreshHud(
     `<label>${esc(weapon)}　/　${teamName(p.team)}</label><strong>${t ? t.ammo : p.ammo}</strong><small> / ${t ? "装甲" : p.reserve}</small><div>${(t?.reloading || p.reloading) > 0 ? "装填中　" : ""}${t ? `装甲 ${Math.ceil(t.hp)} / ${t.maxHp}　·　驾驶员生命 ${Math.ceil(p.hp)}` : `生命 ${Math.ceil(p.hp)}　·　手雷 ${p.grenades}`}</div><div class="health"><i style="width:${Math.min(100, Math.max(0, t ? (100 * t.hp) / t.maxHp : p.hp))}%"></i></div>`;
   if (air) {
     const drone = air.kind === "drone";
+    const suit = air.kind === "suit";
     const cooldown = Math.ceil(
       Math.max(0, s.airSupport.missileReadyAt - s.time),
     );
     const status = drone
       ? `电量 ${Math.ceil(air.batteryUntil - s.time)} 秒　·　${cooldown ? `导弹冷却 ${cooldown} 秒` : "爆炸半径 65 米"}`
-      : "火箭弹";
+      : suit
+        ? `脉冲炮 · 能量 ${Math.ceil(air.batteryUntil - s.time)} 秒`
+        : "火箭弹";
     el("load").innerHTML =
-      `<label>${drone ? "无人机遥控" : "武装直升机"}</label><strong>${drone ? s.airSupport.missiles : air.shots}</strong><small> / ${status}</small><div>${drone ? "地面操作者" : "驾驶员"}生命 ${Math.ceil(p.hp)}　·　${drone ? "机体" : "装甲"} ${Math.ceil(air.hp)} / ${air.maxHp}</div><div class="health"><i style="width:${(100 * air.hp) / air.maxHp}%"></i></div>`;
+      `<label>${drone ? "无人机遥控" : suit ? "霁光战衣" : "武装直升机"}</label><strong>${drone ? s.airSupport.missiles : air.shots}</strong><small> / ${status}</small><div>${drone ? "地面操作者" : "驾驶员"}生命 ${Math.ceil(p.hp)}　·　${drone ? "机体" : "装甲"} ${Math.ceil(air.hp)} / ${air.maxHp}</div><div class="health"><i style="width:${(100 * air.hp) / air.maxHp}%"></i></div>`;
   }
   el("scope").hidden = !(
     p.ads &&
