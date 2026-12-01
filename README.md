@@ -4,7 +4,11 @@
 
 ## 启动
 
-在 Windows 双击 **启动游戏.cmd**。首次运行会通过 npm 安装依赖。也可在本目录执行以下命令。
+**离线游玩**。双击项目根目录的 `Total-Frontline.html`，或从 [GitHub Release](https://github.com/star-stae10/total-frontline/releases/latest) 下载同名附件并打开。发送给朋友时只需发送这一个 HTML 文件。游戏使用支持 WebGL2、Pointer Lock 的桌面浏览器和键鼠。
+
+**源码开发**。
+
+在 Windows 双击 **启动游戏.cmd**。脚本会用默认浏览器打开游戏。若 4186 端口已有游戏服务，将直接复用；需要新启动服务时，请在游玩期间保留终端窗口。首次缺少依赖时会通过 npm 安装。也可在本目录执行以下命令。
 
 ```powershell
 npm ci
@@ -37,10 +41,13 @@ npm run dev
 npm run typecheck
 npm test
 npm run build
+npm run build:offline
 npm run preview
 npm run lint
 node tests/campaign.mjs
 ```
 
 本机交互验收由测试子 Agent 在 Codex 内置浏览器打开本地地址。tests/browser.mjs 保留给独立测试环境，可通过 npm run test:browser 使用 Playwright 自己安装的 Chromium，脚本不指定系统浏览器。构建输出在 dist。正式构建可从任意普通静态 HTTP 服务运行。关于已测范围及已知限制，请查阅 docs/PERFORMANCE.md、docs/KNOWN_ISSUES.md 和 docs/HANDOFF.md。
+
+`npm run build:offline` 在项目根目录生成单文件离线版，包含程序、美术生成逻辑、音效和 Three.js 许可。浏览器对本地文件的存档行为可能因路径或浏览器而异。
 
