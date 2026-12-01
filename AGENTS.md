@@ -15,6 +15,7 @@
 | --- | --- |
 | `index.html`、`src/main.ts` | 页面入口、战役与菜单生命周期、固定步长帧循环、输入到模拟的连接。 |
 | `src/menu.ts`、`src/hud.ts`、`src/style.css` | 战役设置、菜单与操作手册，战场 HUD、战绩和响应式样式。 |
+| `src/briefing.js`、`src/suit-paint.js` | 按地图和阵营区分的战地简报、战衣涂装选项与存档兼容。 |
 | `src/preferences.ts`、`src/controls.ts`、`src/touch.ts`、`src/sound.ts` | 默认设置与存档、键鼠和触屏输入、合成音效。 |
 | `src/sim.js` | `Battle` 固定步长模拟入口、设施与玩家交互、步兵输入和战役状态。 |
 | `src/logic/config.js`、`src/logic/rules.js` | 枪械和 AI 参数、重生与据点规则、胜负结算。 |
@@ -23,7 +24,7 @@
 | `src/map.js`、`src/map-city.js`、`src/logic/spatial.js` | 边境与城市地图定义及选择、地形高度、碰撞、射线和寻路。 |
 | `src/cartography.ts`、`src/topography.ts` | 战术地图、据点与设施标记、地形底图缓存。 |
 | `src/world.js`、`src/art/terrain.js`、`src/art/scenery.js` | Three.js 场景、视角和可见实体、地形与场景建筑。 |
-| `src/art/models.js`、`src/art/suit.js`、`src/art/effects.js` | 步兵与载具参考模型、战衣及装配动画、曳光与爆炸粒子。 |
+| `src/art/models.js`、`src/art/suit.js`、`src/art/effects.js`、`src/art/suit-effects.js` | 步兵和载具模型、战衣装配与推进器、曳光与爆炸粒子、战衣尾迹与脉冲炮特效。 |
 | `tests/sim-core.test.js`、`tests/campaign.mjs`、`tests/browser.mjs` | 模拟回归测试、长局 AI 模拟、独立环境的浏览器验收脚本。 |
 | `package.json`、`package-lock.json`、`tsconfig.json` | 依赖、脚本和 TypeScript 设置。 |
 | `scripts/build-offline.mjs`、`启动游戏.cmd` | 离线单页构建、Windows 本地启动。 |

@@ -1,7 +1,7 @@
 import { teamName, clock, escapeText as esc, weapons } from "./preferences";
 import { drawMap } from "./cartography";
 export const hud = () =>
-  `<div class="hud"><div id="markers"></div><div class="tophud"><div class="flags" id="flags"></div><div class="time" id="time"></div></div><div class="scope" id="scope" hidden></div><div class="cross">＋</div><div class="hitmark" id="hit" hidden>×</div><div class="damage" id="hurt" hidden></div><div class="tactical"><canvas id="mini" width="182" height="182"></canvas><div>TACTICAL MAP · N ↑</div></div><div class="feed" id="feed"></div><div class="loadout" id="load"></div><div class="interact" id="interact"></div><div class="suit-status" id="suit-status"></div><div class="capture" id="capture"></div><div class="status" id="fps"></div></div><div class="floating" id="float" hidden></div>`;
+  `<div class="hud"><div class="suit-boost" id="suit-boost" aria-hidden="true"></div><div id="markers"></div><div class="tophud"><div class="flags" id="flags"></div><div class="time" id="time"></div></div><div class="scope" id="scope" hidden></div><div class="cross">＋</div><div class="hitmark" id="hit" hidden>×</div><div class="damage" id="hurt" hidden></div><div class="tactical"><canvas id="mini" width="182" height="182"></canvas><div>TACTICAL MAP · N ↑</div></div><div class="feed" id="feed"></div><div class="loadout" id="load"></div><div class="interact" id="interact"></div><div class="suit-status" id="suit-status"></div><div class="capture" id="capture"></div><div class="status" id="fps"></div></div><div class="floating" id="float" hidden></div>`;
 export const el = (id: string) => document.getElementById(id)!;
 export function flags(s: any) {
   return s.points

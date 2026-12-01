@@ -209,11 +209,12 @@ export function shootSuit(battle, craft) {
   if (craft.shots <= 0 || craft.fireAt > battle.time) return;
   const player = battle.player;
   const origin = { x: craft.x, y: craft.y + 0.49, z: craft.z };
+  const range = 135;
   const trace = projectileHit(
     battle,
     origin,
     directionAt(craft.yaw, craft.pitch),
-    135,
+    range,
     player.id,
   );
   craft.shots--;
@@ -223,6 +224,7 @@ export function shootSuit(battle, craft) {
     sourceId: player.id,
     team: player.team,
     weapon: "suit-pulse",
+    impact: trace.distance < range,
     toX: trace.x,
     toY: trace.y,
     toZ: trace.z,

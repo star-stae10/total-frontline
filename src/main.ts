@@ -3,6 +3,7 @@ import { View } from "./world.js";
 import { Battle, WEAPONS } from "./sim.js";
 import { getMap, heightAt, selectMap } from "./map.js";
 import { SUIT } from "./logic/suit.js";
+import { suitPaintId } from "./suit-paint.js";
 import { Controls } from "./controls";
 import { Sound } from "./sound";
 import { hud, refreshHud, flags, el, scoreboard } from "./hud";
@@ -50,7 +51,8 @@ let lastEvent = 0,
   frames = 0,
   fpsStarted = 0;
 let respawnSignature = "",
-  noticeTimer = 0;
+  noticeTimer = 0,
+  openingEndsAt = 0;
 const controls = new Controls(
   canvas,
   () => prefs,
@@ -110,15 +112,26 @@ function show(s: string) {
     case "history":
       root.innerHTML = menu.history(read("history", []), read("totals", {}));
       break;
+    case "opening":
+    case "opening-ready":
+      root.innerHTML = menu.openingBriefing(
+        sim.options.map,
+        sim.player.team,
+        s === "opening-ready",
+      );
+      break;
     case "battle":
       root.innerHTML = hud();
       lastHud = -1;
+      break;
+    case "briefing":
+      root.innerHTML = menu.briefing(sim.options.map, sim.player.team);
       break;
     case "pause":
       root.innerHTML = menu.panel(
         "SIMULATION PAUSED",
         "战役暂停",
-        `<p>${sim.layout.name}　·　${teamName(sim.player.team)}　·　已进行 ${clock(sim.elapsed)}</p><div class="pausebuttons">${menu.button("resume", "继续战斗 →", "primary")}${menu.button("settings", "游戏设置", "secondary")}${menu.button("abandon", "结束本局并返回", "secondary")}</div>`,
+        `<p>${sim.layout.name}　·　${teamName(sim.player.team)}　·　已进行 ${clock(sim.elapsed)}</p><div class="pausebuttons">${menu.button("resume", "继续战斗 →", "primary")}${menu.button("briefing", "战地简报", "secondary")}${menu.button("settings", "游戏设置", "secondary")}${menu.button("abandon", "结束本局并返回", "secondary")}</div>`,
         "resume",
       );
       break;
@@ -217,6 +230,12 @@ function start() {
   acc = 0;
   stepAudio = 0;
   sound.unlock();
+  openingEndsAt = performance.now() + 12000;
+  lastHud = -1;
+  show("opening");
+}
+function enterBattle() {
+  if (screen !== "opening" && screen !== "opening-ready") return;
   show("battle");
   controls.lock();
 }
@@ -345,7 +364,10 @@ window.addEventListener("keydown", (e) => {
     binding = "";
     return;
   }
-  if (e.code === "Escape") pause();
+  if (e.code === "Escape") {
+    if (screen === "briefing") show("pause");
+    else pause();
+  }
 });
 root.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
@@ -364,6 +386,8 @@ root.addEventListener("click", (e) => {
     return;
   }
   if (action === "deploy") start();
+  else if (action === "skip-opening" || action === "enter-opening")
+    enterBattle();
   else if (action === "resume") resume();
   else {
     if (action === "settings")
@@ -373,11 +397,19 @@ root.addEventListener("click", (e) => {
 });
 root.addEventListener("change", (e) => {
   const field = e.target as HTMLSelectElement;
-  if (field.name !== "map" || field.form?.id !== "setup") return;
-  for (const [i, point] of getMap(field.value).points.entries()) {
-    const label = field.form.querySelector(`[name="owner${i}"]`)?.parentElement;
-    if (label?.firstChild)
-      label.firstChild.textContent = point.id + " " + point.name;
+  const form = field.form;
+  if (form?.id !== "setup" || !["map", "team"].includes(field.name)) return;
+  const values = new FormData(form);
+  const map = String(values.get("map"));
+  const team = String(values.get("team"));
+  form.dataset.team = team;
+  el("setup-briefing").innerHTML = menu.briefingContent(map, team);
+  if (field.name === "map") {
+    for (const [i, point] of getMap(map).points.entries()) {
+      const label = form.querySelector(`[name="owner${i}"]`)?.parentElement;
+      if (label?.firstChild)
+        label.firstChild.textContent = point.id + " " + point.name;
+    }
   }
 });
 root.addEventListener("submit", (e) => {
@@ -390,6 +422,7 @@ root.addEventListener("submit", (e) => {
     options = {
       ...options,
       map: getMap(str("map")).id,
+      suitPaint: suitPaintId(str("suitPaint")),
       team: str("team"),
       mode: str("mode"),
       duration: num("duration"),
@@ -553,6 +586,11 @@ function frame(now: number) {
     fpsStarted = now;
     frames = 0;
   }
+  if (screen === "opening" && now >= openingEndsAt && !document.hidden) {
+    if (controls.touch.enabled) enterBattle();
+    else show("opening-ready");
+    return;
+  }
   const active = screen === "battle" || screen === "dead";
   if (active && sim) {
     acc += dt;
@@ -581,6 +619,13 @@ function frame(now: number) {
     air = sim.airSupport.active,
     assembly = sim.suit.assembly,
     t = p.tankId != null ? sim.tanks.find((t: any) => t.id === p.tankId) : null;
+  const boost = el("suit-boost");
+  if (boost) {
+    const flight =
+      screen === "battle" && !over && air?.kind === "suit" && air.flying;
+    boost.dataset.thrust =
+      flight && !thirdPerson ? (air.thrust > 0.7 ? "boost" : "hover") : "";
+  }
   const camera = {
     x: air?.x ?? p.x,
     y:
@@ -612,7 +657,10 @@ function frame(now: number) {
     moving: p.moving,
     sprint: controls.held("sprint"),
   };
-  if (active || lastHud < 0) view.update(sim, camera, active ? dt : 0);
+  if (active || lastHud < 0) {
+    view.update(sim, camera, active ? dt : 0);
+    if (!active) lastHud = now;
+  }
   if (active && now - lastHud > 90) {
     lastHud = now;
     if (screen === "dead") updateDeath();

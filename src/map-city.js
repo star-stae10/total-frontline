@@ -1,4 +1,5 @@
 const size = 1000;
+const cityGrid = 10;
 const bases = {
   blue: { x: -374, z: 0 },
   red: { x: 374, z: 0 },
@@ -36,10 +37,107 @@ const roads = [
   })),
 ];
 
+const basin = { x: 178, z: 170, rx: 44, rz: 42 };
+const rail = { x: -249, z: 305, w: 204, d: 7 };
+const shade = (inner, outer, value) => {
+  const t = Math.max(0, Math.min(1, (value - inner) / (outer - inner)));
+  return 1 - t * t * (3 - 2 * t);
+};
+
+function gradeAt(x, z) {
+  const civic = 8.6 * shade(56, 176, Math.abs(x)) * shade(56, 202, Math.abs(z));
+  const ridge =
+    8.4 * shade(42, 122, Math.abs(x + 278)) * shade(43, 120, Math.abs(z + 224));
+  const drainage =
+    7.2 *
+    shade(
+      0.25,
+      1,
+      Math.hypot((x - basin.x) / basin.rx, (z - basin.z) / basin.rz),
+    );
+  const southernBank =
+    3.8 * (1 - shade(270, 390, z)) * shade(132, 316, Math.abs(x - 112));
+  const edge = 1 - shade(404, 510, Math.max(Math.abs(x), Math.abs(z)));
+  return (
+    3 +
+    civic +
+    ridge -
+    drainage +
+    southernBank +
+    edge *
+      (2.1 + 1.3 * Math.sin((x + z) / 42) + 0.8 * Math.cos(z / 22 - x / 47))
+  );
+}
+
+// Terrain collision and the visible tile mesh share the same triangle grid.
+const half = size / 2;
+const stride = size / cityGrid + 1;
+const grades = new Float32Array(stride * stride);
+for (let row = 0; row < stride; row++)
+  for (let col = 0; col < stride; col++)
+    grades[row * stride + col] = gradeAt(
+      col * cityGrid - half,
+      row * cityGrid - half,
+    );
+
+function terrainAt(x, z) {
+  if (Math.abs(x) > half || Math.abs(z) > half) return gradeAt(x, z);
+  const gx = (x + half) / cityGrid;
+  const gz = (z + half) / cityGrid;
+  const col = Math.min(stride - 2, Math.floor(gx));
+  const row = Math.min(stride - 2, Math.floor(gz));
+  const dx = gx - col;
+  const dz = gz - row;
+  const index = row * stride + col;
+  const a = grades[index],
+    b = grades[index + 1];
+  const c = grades[index + stride],
+    d = grades[index + stride + 1];
+  if (dx + dz < 1) return a + (b - a) * dx + (c - a) * dz;
+  return d + (c - d) * (1 - dx) + (b - d) * (1 - dz);
+}
+
 const obstacles = [];
 const districts = [];
-const place = (kind, x, z, w, d, h, palette = "neutral") =>
-  obstacles.push({ kind, x, z, w, d, h, palette });
+const upperLevels = {
+  "city-tower": ["city-crown", 0.24, 0.72],
+  "city-hall": ["city-clock", 0.41, 0.36],
+  "city-relay": ["city-antenna", 0.47, 0.43],
+};
+function place(kind, x, z, w, d, h, palette = "neutral") {
+  const baseY = terrainAt(x, z);
+  let floorY = baseY;
+  for (const dx of [-0.5, -0.25, 0, 0.25, 0.5])
+    for (const dz of [-0.5, -0.25, 0, 0.25, 0.5])
+      floorY = Math.min(floorY, terrainAt(x + dx * w, z + dz * d));
+  const upper = upperLevels[kind];
+  const body = upper ? h * (1 - upper[1]) : h;
+  obstacles.push({
+    kind,
+    x,
+    z,
+    w,
+    d,
+    h: body,
+    palette,
+    baseY,
+    floorY: floorY - 0.16,
+  });
+  if (upper) {
+    const [type, fraction, width] = upper;
+    obstacles.push({
+      kind: type,
+      x,
+      z,
+      w: w * width,
+      d: d * width,
+      h: h * fraction,
+      palette,
+      baseY: baseY + body,
+      floorY: baseY + body,
+    });
+  }
+}
 
 for (const [team, { x }] of Object.entries(bases)) {
   const side = team === "blue" ? 1 : -1;
@@ -50,33 +148,98 @@ for (const [team, { x }] of Object.entries(bases)) {
   place("barracks", x + side * 30, 33, 25, 12, 5, team);
   place("concrete", x - side * 8, -26, 10, 1.8, 1.2);
   place("concrete", x - side * 8, 26, 10, 1.8, 1.2);
+  place("city-checkpoint", x + side * 53, -19, 7, 4.4, 3.4, team);
 }
 
-for (const { id, x, z } of points)
-  districts.push({ kind: id === "C" ? "plaza" : "site", x, z, w: 77, d: 75 });
+const objectiveKinds = ["signal", "station", "plaza", "hospital", "depot"];
+for (const [index, { x, z }] of points.entries())
+  districts.push({ kind: objectiveKinds[index], x, z, w: 77, d: 75 });
 
-place("city-office", -276, -259, 34, 27, 25, "blue");
-place("radar", -269, -191, 13, 12, 13, "blue");
-place("mast", -285, -200, 4, 4, 32, "blue");
-place("city-station", -281, 193, 39, 27, 12, "neutral");
-place("city-station", -274, 268, 25, 29, 8, "blue");
-place("container", -212, 258, 9, 3, 3.2, "rust");
-place("city-monument", -20, 16, 6, 6, 8, "neutral");
-place("city-hall", -42, -39, 27, 24, 22, "neutral");
-place("city-office", 39, -37, 24, 23, 31, "blue");
-place("city-office", -43, 41, 24, 24, 24, "rust");
-place("city-office", 40, 42, 24, 27, 35, "neutral");
-place("city-hospital", 281, 186, 39, 31, 19, "neutral");
-place("city-office", 275, 269, 28, 30, 17, "blue");
-place("hangar", 281, -261, 39, 25, 11, "red");
-place("hangar", 277, -190, 29, 21, 10, "red");
+place("city-relay", -277, -257, 26, 24, 44, "blue");
+place("city-office", -275, -181, 29, 20, 17, "blue");
+place("radar", -252, -192, 10, 10, 11, "blue");
+place("mast", -298, -196, 3, 3, 29, "neutral");
+place("city-station", -279, 191, 42, 29, 13, "neutral");
+place("city-rail-shed", -283, 269, 32, 28, 9, "blue");
+place("city-tram", -292, 305, 27, 4.6, 4.5, "rust");
+place("city-tram", -256, 305, 25, 4.6, 4.2, "blue");
+place("container", -210, 287, 9, 3, 3.2, "rust");
+place("city-monument", -20, 16, 7, 7, 12, "neutral");
+place("city-hall", -42, -43, 30, 24, 27, "neutral");
+place("city-tower", 40, -43, 26, 25, 47, "blue");
+place("city-gallery", -45, 42, 27, 21, 12, "rust");
+place("city-tower", 43, 45, 27, 27, 36, "neutral");
+place("city-hospital", 283, 185, 43, 32, 22, "neutral");
+place("city-clinic", 278, 268, 28, 25, 11, "blue");
+place("city-ambulance", 265, 217, 6.9, 2.7, 2.7, "neutral");
+place("city-warehouse", 280, -263, 40, 24, 13, "red");
+place("city-warehouse", 279, -186, 31, 22, 11, "red");
+place("tankfarm", 209, -263, 10, 10, 7.7, "neutral");
 place("container", 205, -196, 10, 3.5, 3.4, "rust");
 place("concrete", 212, -255, 8, 1.8, 1.18);
 
-const parks = new Set(["1/1", "4/4", "1/5", "4/0"]);
+const zoning = [
+  [
+    "industrial",
+    "residential",
+    "residential",
+    "residential",
+    "market",
+    "transit",
+  ],
+  ["residential", "park", "market", "market", "residential", "transit"],
+  ["commercial", "commercial", "civic", "civic", "residential", "park"],
+  ["industrial", "commercial", "civic", "civic", "health", "residential"],
+  ["industrial", "industrial", "commercial", "residential", "basin", "health"],
+  [
+    "industrial",
+    "industrial",
+    "residential",
+    "market",
+    "health",
+    "residential",
+  ],
+];
+
+const lots = {
+  residential: [
+    ["city-rowhouse", -25, -22, 31, 18, 10, "rust"],
+    ["city-apartment", 23, 14, 29, 25, 17, "neutral"],
+    ["city-rowhouse", 20, -28, 24, 14, 8, "cream"],
+  ],
+  market: [
+    ["city-market", -25, 20, 34, 19, 9, "rust"],
+    ["city-market", 22, -22, 31, 20, 8, "cream"],
+    ["city-kiosk", 25, 19, 8, 5.3, 3.3, "neutral"],
+  ],
+  commercial: [
+    ["city-tower", -24, -19, 27, 26, 33, "blue"],
+    ["city-office", 24, 18, 30, 27, 21, "neutral"],
+  ],
+  civic: [
+    ["city-gallery", -25, 19, 33, 26, 13, "cream"],
+    ["city-office", 24, -18, 27, 22, 21, "neutral"],
+  ],
+  industrial: [
+    ["city-warehouse", -23, 14, 36, 36, 12, "rust"],
+    ["city-warehouse", 29, -17, 28, 25, 9, "neutral"],
+    ["tankfarm", 23, 25, 10, 10, 8, "neutral"],
+  ],
+  transit: [
+    ["city-rail-shed", -18, -14, 31, 22, 9, "blue"],
+    ["city-kiosk", 25, 5, 10, 5.6, 4, "cream"],
+  ],
+  health: [
+    ["city-clinic", -23, 18, 34, 24, 12, "cream"],
+    ["city-office", 24, -17, 25, 22, 17, "blue"],
+  ],
+  park: [],
+  basin: [],
+};
+
 const blocks = [];
-for (let column = 0; column < avenueX.length - 1; column++) {
-  for (let row = 0; row < avenueZ.length - 1; row++) {
+for (const [column, wards] of zoning.entries()) {
+  for (const [row, kind] of wards.entries()) {
     const west = avenueX[column],
       east = avenueX[column + 1];
     const north = avenueZ[row],
@@ -85,83 +248,65 @@ for (let column = 0; column < avenueX.length - 1; column++) {
     const right = east - streetWidth(east) / 2 - 0.3;
     const top = north + streetWidth(north) / 2 + 0.3;
     const bottom = south - streetWidth(south) / 2 - 0.3;
-    const x = (left + right) / 2;
-    const z = (top + bottom) / 2;
-    const park = parks.has(`${column}/${row}`);
-    const block = {
-      kind: park ? "park" : "block",
-      x,
-      z,
-      w: right - left,
-      d: bottom - top,
-    };
-    blocks.push(block);
-    if (park) continue;
-
-    const tall = column >= 1 && column <= 4 && row >= 1 && row <= 4;
-    const pattern = column * 11 + row * 7;
-    const palette = ["neutral", "rust", "blue", "neutral"][pattern % 4];
-    const candidates = [
-      {
-        x: x - 25,
-        z: z + (row % 2 ? -18 : 17),
-        w: 25 + (pattern % 4) * 3,
-        d: 28 + (pattern % 3) * 5,
-        h: tall ? 22 + (pattern % 5) * 5 : 12 + (pattern % 4) * 3,
-      },
-      {
-        x: x + 25,
-        z: z + (row % 2 ? 21 : -22),
-        w: 23 + ((pattern + 1) % 4) * 4,
-        d: 25 + ((pattern + 1) % 3) * 4,
-        h: tall ? 17 + (pattern % 6) * 4 : 10 + (pattern % 5) * 2,
-      },
-    ];
-    for (const [index, candidate] of candidates.entries()) {
-      const overlaps =
-        districts.some(
-          (district) =>
-            Math.abs(candidate.x - district.x) <
-              (candidate.w + district.w) / 2 + 6 &&
-            Math.abs(candidate.z - district.z) <
-              (candidate.d + district.d) / 2 + 6,
-        ) ||
-        obstacles.some(
-          (building) =>
-            Math.abs(candidate.x - building.x) <
-              (candidate.w + building.w) / 2 + 7 &&
-            Math.abs(candidate.z - building.z) <
-              (candidate.d + building.d) / 2 + 7,
+    const x = (left + right) / 2,
+      z = (top + bottom) / 2;
+    blocks.push({ kind, x, z, w: right - left, d: bottom - top });
+    const turn = (column + row) % 2 ? -1 : 1;
+    const variation = (column * 5 + row * 3) % 7;
+    for (const [type, cx, cz, w, d, h, palette] of lots[kind]) {
+      const bx = x + cx * turn,
+        bz = z + cz;
+      const overlaps = [...districts, ...obstacles, rail].some(
+        (feature) =>
+          Math.abs(bx - feature.x) < (w + feature.w) / 2 + 6 &&
+          Math.abs(bz - feature.z) < (d + feature.d) / 2 + 6,
+      );
+      if (!overlaps)
+        place(
+          type,
+          bx,
+          bz,
+          w,
+          d,
+          h +
+            (type === "city-tower"
+              ? 2 * variation
+              : type === "city-apartment"
+                ? variation
+                : 0),
+          palette,
         );
-      if (overlaps) continue;
-      const { x: bx, z: bz, w, d, h } = candidate;
-      const kind =
-        !tall && pattern % 4 === index ? "city-market" : "city-office";
-      place(kind, bx, bz, w, d, h, palette);
     }
   }
 }
 
-const roadBounds = [
-  [-445, -342],
-  [445, -342],
-  [-445, 342],
-  [445, 342],
-];
-for (const [x, z] of roadBounds) {
-  place("factory", x, z * 0.83, 35, 40, 12, "rust");
-  place("hangar", x, z * 1.12, 37, 26, 11, "neutral");
-}
+for (const x of [-445, 445])
+  for (const z of [-342, 342]) {
+    place("factory", x, z * 0.83, 35, 40, 12, "rust");
+    place("hangar", x, z * 1.12, 37, 26, 11, "neutral");
+  }
 
-function terrainAt(x, z) {
-  const edge = Math.max(Math.abs(x), Math.abs(z));
-  const blend = Math.max(0, (edge - 404) / 96);
-  return (
-    1.6 +
-    blend *
-      blend *
-      (2.2 + 1.34 * Math.sin((x + z) / 32) + 0.7 * Math.cos(z / 19 - x / 41))
-  );
+const cover = [
+  [-87, -35, 9, 2],
+  [86, 31, 9, 2],
+  [-35, -79, 2, 9],
+  [33, 87, 2, 9],
+  [139, 135, 8, 2],
+  [211, 204, 8, 2],
+  [-324, 228, 2, 7],
+  [-211, 245, 8, 2],
+  [208, -245, 8, 2],
+  [-265, -220, 2, 7],
+];
+for (const [x, z, w, d] of cover) {
+  if (
+    !obstacles.some(
+      (obstacle) =>
+        Math.abs(obstacle.x - x) < (obstacle.w + w) / 2 + 1 &&
+        Math.abs(obstacle.z - z) < (obstacle.d + d) / 2 + 1,
+    )
+  )
+    place("concrete", x, z, w, d, 1.2);
 }
 
 export const CITY = {
@@ -176,6 +321,9 @@ export const CITY = {
   water: null,
   blocks,
   districts,
+  basin,
+  rail,
+  cityGrid,
   terrainAt,
   heightAt: terrainAt,
 };

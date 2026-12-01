@@ -9,6 +9,8 @@ import {
   escapeText as esc,
 } from "./preferences";
 import { getMap, MAPS } from "./map.js";
+import { briefingFor } from "./briefing.js";
+import { suitPaintId, suitPaints } from "./suit-paint.js";
 export type Setup = typeof defaults;
 export type Prefs = typeof prefDefaults;
 export const button = (act: string, label: string, cls = "") =>
@@ -49,16 +51,46 @@ const num = (
   `<label>${label}<input name="${k}" type="number" required value="${v}" min="${min}" max="${max}" step="${step}"></label>`;
 const check = (k: string, label: string, v: boolean) =>
   `<label class="check"><input name="${k}" type="checkbox" ${v ? "checked" : ""}>${label}</label>`;
+export function briefingContent(map: string, team: string) {
+  const { title, role, setting, reason, order } = briefingFor(map, team);
+  return `<header class="briefing-head"><h3>${esc(title)}</h3><span>${esc(role)}</span></header><p>${esc(setting)}</p><p>${esc(reason)}</p><p class="briefing-order">${esc(order)}</p>`;
+}
+
+export function openingBriefing(map: string, team: string, ready: boolean) {
+  const { title, opening } = briefingFor(map, team);
+  return `<section class="opening-view">${
+    ready
+      ? button("enter-opening", "进入战场", "primary opening-skip")
+      : `<aside class="opening-briefing" id="opening-briefing"><strong>${esc(title)}</strong><div>${esc(opening)}</div></aside>${button("skip-opening", "跳过剧情", "secondary opening-skip")}`
+  }</section>`;
+}
+
+export function briefing(map: string, team: string) {
+  return panel(
+    "FIELD BRIEFING",
+    "战地简报",
+    `<section class="briefing">${briefingContent(map, team)}</section>`,
+    "pause",
+  );
+}
+
 export function setup(o: Setup) {
   const owners = { blue: "蓝军", neutral: "中立", red: "红军" };
   const maps = Object.fromEntries(
     Object.values(MAPS).map((map) => [map.id, map.name]),
   );
   const points = getMap(o.map).points;
+  const paint = suitPaintId(o.suitPaint);
+  const paints = Object.entries(suitPaints)
+    .map(
+      ([id, name]) =>
+        `<label class="paint-choice" data-paint="${id}"><input type="radio" name="suitPaint" value="${id}"${id === paint ? " checked" : ""}><i aria-hidden="true"></i><span>${name}</span></label>`,
+    )
+    .join("");
   return panel(
     "BATTLE CONFIGURATION",
     "自定义战役",
-    `<form id="setup"><h3>战场部署 <small>五点争夺</small></h3><div class="formgrid">${select("map", "战场地图", maps, o.map)}${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服" }, o.mode)}${select("weapon", "初始装备", weapons, o.weapon)}${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}${num("blue", "蓝军兵力", o.blue, 1, 30)}${num("red", "红军兵力", o.red, 1, 30)}${num("duration", "限时时长（秒）", o.duration, 10, 7200)}${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}${num("seed", "战场随机种子", o.seed, 1, 2147483647)}</div><h3>初始控制权</h3><div class="owners">${points.map((point, i) => select("owner" + i, point.id + " " + point.name, owners, o.owners[i])).join("")}</div><div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("mortar", "启用迫击炮", o.mortar)}${check("friendlyFire", "友军伤害", o.friendlyFire)}${check("overtime", "平局加时", o.overtime)}</div><button class="primary">部署到战场 →</button></form>`,
+    `<form id="setup" data-team="${o.team === "red" ? "red" : "blue"}"><h3>战场部署 <small>五点争夺</small></h3><div class="formgrid">${select("map", "战场地图", maps, o.map)}${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服" }, o.mode)}${select("weapon", "初始装备", weapons, o.weapon)}${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}${num("blue", "蓝军兵力", o.blue, 1, 30)}${num("red", "红军兵力", o.red, 1, 30)}${num("duration", "限时时长（秒）", o.duration, 10, 7200)}${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}${num("seed", "战场随机种子", o.seed, 1, 2147483647)}</div><fieldset class="suit-paints"><legend>霁光战衣涂装</legend><div class="paint-choices">${paints}</div></fieldset><section id="setup-briefing" class="briefing" aria-live="polite">${briefingContent(o.map, o.team)}</section><h3>初始控制权</h3><div class="owners">${points.map((point, i) => select("owner" + i, point.id + " " + point.name, owners, o.owners[i])).join("")}</div><div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("mortar", "启用迫击炮", o.mortar)}${check("friendlyFire", "友军伤害", o.friendlyFire)}${check("overtime", "平局加时", o.overtime)}</div><button class="primary">部署到战场 →</button></form>`,
   );
 }
 export function settings(p: Prefs, back: string) {

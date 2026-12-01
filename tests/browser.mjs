@@ -45,6 +45,36 @@ try {
       null,
       { timeout: 10000 },
     );
+  const deployFromSetup = async ({ verifyFrozen = false } = {}) => {
+    await page.locator("#setup button.primary").click();
+    await waitScreen("opening");
+    const skip = page.locator('[data-act="skip-opening"]');
+    await skip.waitFor();
+    if (verifyFrozen) {
+      const beforeSkip = await page.evaluate(async () => {
+        // Give the active simulation loop several chances to step.
+        for (let i = 0; i < 4; i++)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        const { screen, sim } = window.frontline;
+        return {
+          screen,
+          tick: sim?.tick ?? 0,
+          elapsed: sim?.elapsed ?? 0,
+          locked: Boolean(document.pointerLockElement),
+        };
+      });
+      assert.deepEqual(beforeSkip, {
+        screen: "opening",
+        tick: 0,
+        elapsed: 0,
+        locked: false,
+      });
+    }
+    await skip.click();
+    await waitScreen("battle");
+    await playing();
+    await page.waitForFunction(() => window.frontline?.sim?.tick > 0);
+  };
   const state = () =>
     page.evaluate(() => {
       const s = window.frontline.sim,
@@ -90,9 +120,7 @@ try {
   }))
     await page.locator("[name=" + name + "]").fill(String(v));
   await page.locator("[name=team]").selectOption("red");
-  await page.locator("#setup button.primary").click();
-  await waitScreen("battle");
-  await playing();
+  await deployFromSetup({ verifyFrozen: true });
   await page.waitForFunction(() => window.frontline.sim.elapsed > 0.3);
   await page.screenshot({ path: out + "/battle.png" });
   await page.keyboard.press("b");
@@ -209,8 +237,7 @@ try {
     for (const team of ["blue", "red"])
       await page.locator("[name=" + team + "]").fill(String(config.size));
     await page.locator("[name=duration]").fill("600");
-    await page.locator("#setup button.primary").click();
-    await playing();
+    await deployFromSetup();
     if (config.front) {
       // Warm the ordinary simulation, then put the profiling camera at the central objective.
       await page.evaluate(() => {

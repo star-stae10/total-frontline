@@ -8,6 +8,7 @@ export const weapons = {
 };
 export const defaults = {
   map: "frontier",
+  suitPaint: "team",
   team: "blue",
   blue: 30,
   red: 30,

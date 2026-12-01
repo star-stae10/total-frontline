@@ -144,9 +144,35 @@ function drawTerrain(
 ) {
   const city = "blocks" in layout;
   if (city) {
+    const tints: Record<string, string> = {
+      residential: "#a3977c3d",
+      market: "#b09a7450",
+      commercial: "#798b9846",
+      civic: "#a7a79247",
+      industrial: "#9a8f7746",
+      transit: "#8b887c54",
+      health: "#a4b0ab46",
+      park: "#71956266",
+      basin: "#689a9366",
+    };
     for (const { kind, x, z, w, d } of layout.blocks) {
-      c.fillStyle = kind === "park" ? "#566a52" : "#4b5257";
+      c.fillStyle = tints[kind];
       c.fillRect(X(x - w / 2), Z(z - d / 2), w * scaleX, d * scaleZ);
+      if (kind === "park" || kind === "basin") {
+        c.fillStyle = "#b8ad884f";
+        c.fillRect(
+          X(x - w / 2 + 4.5),
+          Z(z - 2.3),
+          (w - 9) * scaleX,
+          4.6 * scaleZ,
+        );
+        c.fillRect(
+          X(x - 2.3),
+          Z(z - d / 2 + 4.5),
+          4.6 * scaleX,
+          (d - 9) * scaleZ,
+        );
+      }
     }
   }
   if ("riverXAt" in layout) {
@@ -161,7 +187,11 @@ function drawTerrain(
     c.stroke();
   }
   for (const road of layout.roads) {
-    c.strokeStyle = city ? "#7b8080" : "#a6a08a";
+    c.strokeStyle = city
+      ? road.width > 20
+        ? "#979889"
+        : "#777e7c"
+      : "#a6a08a";
     c.lineWidth = Math.max(1, road.width * scaleX);
     c.beginPath();
     road.coordinates.forEach(([x, z], i) => {
@@ -171,8 +201,17 @@ function drawTerrain(
     c.stroke();
   }
   if (city) {
+    const { x: railX, z: railZ, w: railWidth } = layout.rail;
+    c.strokeStyle = "#cbc2a5";
+    c.lineWidth = Math.max(1, 2 * scaleX);
+    c.setLineDash([4 * scaleX, 3 * scaleX]);
+    c.beginPath();
+    c.moveTo(X(railX - railWidth / 2), Z(railZ));
+    c.lineTo(X(railX + railWidth / 2), Z(railZ));
+    c.stroke();
+    c.setLineDash([]);
     for (const { kind, x, z, w, d } of layout.districts) {
-      c.fillStyle = kind === "plaza" ? "#999284" : "#626b6e";
+      c.fillStyle = kind === "plaza" ? "#ae9f80b2" : "#838b81a3";
       c.fillRect(X(x - w / 2), Z(z - d / 2), w * scaleX, d * scaleZ);
     }
   }

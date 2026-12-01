@@ -24,6 +24,7 @@ export function randomFrom(seed) {
 }
 
 export function drawHeight(x, z) {
+  if (MAP.id === "city") return terrainAt(x, z);
   const fx = Math.floor(x / GRID) * GRID;
   const fz = Math.floor(z / GRID) * GRID;
   const tx = (x - fx) / GRID;
@@ -58,16 +59,16 @@ function terrainTile(left, top, material, random, grid = GRID) {
   const positions = [];
   const colors = [];
   function triangle(a, b, c) {
+    const x = (a[0] + b[0] + c[0]) / 3;
+    const y = (a[1] + b[1] + c[1]) / 3;
+    const z = (a[2] + b[2] + c[2]) / 3;
+    const slope = Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]);
     const color =
       MAP.id === "city"
-        ? tintA.setHex(0x697063).multiplyScalar(0.89 + random() * 0.17)
-        : faceColor(
-            (a[0] + b[0] + c[0]) / 3,
-            (a[1] + b[1] + c[1]) / 3,
-            (a[2] + b[2] + c[2]) / 3,
-            Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]),
-            random,
-          );
+        ? tintA
+            .setHex(y < 1 ? 0x546556 : slope > 1.5 ? 0x837d6f : 0x727866)
+            .multiplyScalar(0.88 + random() * 0.19)
+        : faceColor(x, y, z, slope, random);
     positions.push(...a, ...b, ...c);
     for (let index = 0; index < 3; index++)
       colors.push(color.r, color.g, color.b);
@@ -267,26 +268,85 @@ function makeCityStreets(random) {
   const positions = [];
   const colors = [];
   const pavement = new THREE.Color();
+  const { terrainAt: sample, cityGrid: grid } = MAP;
+  const emit = (vertices, lift) => {
+    for (let i = 1; i < vertices.length - 1; i++) {
+      for (const [x, z] of [vertices[0], vertices[i], vertices[i + 1]]) {
+        positions.push(x, sample(x, z) + lift, z);
+        colors.push(pavement.r, pavement.g, pavement.b);
+      }
+    }
+  };
+  const split = (vertices, diagonal, lift) => {
+    const below = [],
+      above = [];
+    for (let i = 0; i < vertices.length; i++) {
+      const a = vertices[i],
+        b = vertices[(i + 1) % vertices.length];
+      const da = a[0] + a[1] - diagonal;
+      const db = b[0] + b[1] - diagonal;
+      if (da <= 0) below.push(a);
+      if (da >= 0) above.push(a);
+      if (da * db < 0) {
+        const t = da / (da - db);
+        const corner = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        below.push(corner);
+        above.push(corner);
+      }
+    }
+    emit(below, lift);
+    emit(above, lift);
+  };
   const quad = (x, z, w, d, lift, color) => {
-    const left = x - w / 2;
     const right = x + w / 2;
-    const top = z - d / 2;
     const bottom = z + d / 2;
-    const a = [left, drawHeight(left, top) + lift, top];
-    const b = [left, drawHeight(left, bottom) + lift, bottom];
-    const c = [right, drawHeight(right, top) + lift, top];
-    const e = [right, drawHeight(right, bottom) + lift, bottom];
-    positions.push(...a, ...b, ...c, ...c, ...b, ...e);
     pavement.setHex(color);
-    for (let i = 0; i < 6; i++) colors.push(pavement.r, pavement.g, pavement.b);
+    // Split paving at terrain triangle edges so roads and sidewalks follow ramps.
+    for (let left = x - w / 2; left < right;) {
+      const gridRight = (Math.floor(left / grid) + 1) * grid;
+      const east = Math.min(right, gridRight);
+      for (let top = z - d / 2; top < bottom;) {
+        const gridBottom = (Math.floor(top / grid) + 1) * grid;
+        const south = Math.min(bottom, gridBottom);
+        const corners = [
+          [left, top],
+          [left, south],
+          [east, south],
+          [east, top],
+        ];
+        const diagonal = gridRight + gridBottom - grid;
+        if (left + top < diagonal && east + south > diagonal)
+          split(corners, diagonal, lift);
+        else emit(corners, lift);
+        top = south;
+      }
+      left = east;
+    }
   };
 
+  const paving = {
+    residential: 0xa39581,
+    market: 0xaa9279,
+    commercial: 0x8d9693,
+    civic: 0xa49f8e,
+    industrial: 0x898676,
+    transit: 0x8c887b,
+    health: 0x9ca193,
+    park: 0x70845d,
+    basin: 0x667e60,
+  };
   for (const { x, z, w, d, kind } of MAP.blocks) {
-    quad(x, z, w, d, 0.09, 0x858680);
-    quad(x, z, w - 9, d - 9, 0.11, kind === "park" ? 0x697454 : 0x99958a);
-    if (kind === "park") {
-      quad(x, z, w - 9, 5, 0.13, 0xb0a48b);
-      quad(x, z, 5, d - 9, 0.13, 0xb0a48b);
+    quad(x, z, w, d, 0.09, 0x8b9187);
+    quad(x, z, w - 9, d - 9, 0.11, paving[kind]);
+    if (kind === "park" || kind === "basin") {
+      const path = kind === "basin" ? 0x9d9c83 : 0xb8a78a;
+      quad(x, z, w - 9, 4.6, 0.13, path);
+      quad(x, z, 4.6, d - 9, 0.135, path);
+    } else {
+      for (const side of [-1, 1]) {
+        quad(x, z + side * (d / 2 - 3.6), w - 2, 0.16, 0.122, 0x777b73);
+        quad(x + side * (w / 2 - 3.6), z, 0.16, d - 2, 0.123, 0x777b73);
+      }
     }
   }
 
@@ -314,7 +374,10 @@ function makeCityStreets(random) {
     }
     for (let at = start + 5; at < end - 5; at += 10) {
       if (crossings.some((crossing) => Math.abs(at - crossing) < 23)) continue;
-      strip(at, 0, 4.8, width > 20 ? 0.26 : 0.18, 0.08, 0xd6bd78);
+      if (width > 20) {
+        strip(at, -0.27, 5.6, 0.16, 0.08, 0xd6bd78);
+        strip(at, 0.27, 5.6, 0.16, 0.08, 0xd6bd78);
+      } else strip(at, 0, 4.8, 0.18, 0.08, 0xd6bd78);
       for (const side of [-1, 1])
         strip(at, (width / 2 - 1.45) * side, 10, 0.12, 0.08, 0xaab2a8);
     }
@@ -346,22 +409,40 @@ function makeCityStreets(random) {
     }
   }
 
+  const yards = {
+    base: 0x777d79,
+    signal: 0x878d88,
+    station: 0xa49680,
+    plaza: 0xa8a49a,
+    hospital: 0xa7aea0,
+    depot: 0x898778,
+  };
   for (const { x, z, w, d, kind } of MAP.districts) {
-    const plaza = kind === "plaza";
-    const base = kind === "base";
-    quad(x, z, w, d, 0.17, plaza ? 0xa8a49a : base ? 0x777d79 : 0x8b8a80);
-    if (plaza) {
-      quad(x, z, 65, 65, 0.18, 0xbcb6a5);
-      quad(x, z, 58, 58, 0.19, 0xa39e91);
-      for (let offset = -24; offset <= 24; offset += 8) {
-        quad(x + offset, z, 0.16, 58, 0.2, 0x8c8b80);
-        quad(x, z + offset, 58, 0.16, 0.2, 0x8c8b80);
+    quad(x, z, w, d, 0.17, yards[kind]);
+    if (kind === "plaza") {
+      quad(x, z, 66, 66, 0.18, 0xc2b8a0);
+      quad(x, z, 61, 61, 0.19, 0xa7a092);
+      quad(x, z, 42, 42, 0.196, 0xaba498);
+      for (let offset = -28; offset <= 28; offset += 7) {
+        quad(x + offset, z, 0.16, 61, 0.2, 0x817e73);
+        quad(x, z + offset, 61, 0.16, 0.205, 0x817e73);
       }
     } else {
       quad(x, z - d / 2 + 2, w - 4, 0.19, 0.19, 0xb6ae93);
       quad(x, z + d / 2 - 2, w - 4, 0.19, 0.19, 0xb6ae93);
+      if (kind === "depot" || kind === "station" || kind === "hospital")
+        for (let mark = 0; mark < 6; mark++) {
+          quad(x + 23, z + 12 + mark * 3.1, 8, 0.19, 0.2, 0xc5bd9f);
+        }
     }
   }
+
+  const { x: railX, z: railZ, w: railWidth, d: railDepth } = MAP.rail;
+  quad(railX, railZ, railWidth, railDepth, 0.145, 0x6a6b65);
+  for (let dx = -railWidth / 2 + 0.7; dx < railWidth / 2 - 0.7; dx += 2.1)
+    quad(railX + dx, railZ, 0.46, 4.6, 0.155, 0x5d554b);
+  for (const side of [-1, 1])
+    quad(railX, railZ + side * 1.57, railWidth, 0.18, 0.17, 0xa1abac);
 
   for (const { x, z } of Object.values(MAP.bases)) {
     const pad = x + Math.sign(-x) * 13;
@@ -564,7 +645,9 @@ export function buildTerrain(scene) {
   const city = MAP.id === "city";
   for (let x = -HALF; x < HALF; x += TILE) {
     for (let z = -HALF; z < HALF; z += TILE) {
-      ground.add(terrainTile(x, z, material, random, city ? 10 : GRID));
+      ground.add(
+        terrainTile(x, z, material, random, city ? MAP.cityGrid : GRID),
+      );
     }
   }
   const sky = makeSky();

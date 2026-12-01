@@ -230,7 +230,7 @@ export function groundRay(origin, direction, length) {
         direction,
         {
           x: [x - w / 2, x + w / 2],
-          y: [y - 0.15, y + h],
+          y: [obstacle.floorY ?? y - 0.15, y + h],
           z: [z - d / 2, z + d / 2],
         },
         limit,

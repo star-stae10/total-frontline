@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { heightAt } from "../map.js";
+import { SuitEffects } from "./suit-effects.js";
 
 const CAPACITY = 320;
 const SPARK = new THREE.Color(0xffbf73);
@@ -26,6 +27,7 @@ function meshPool(scene, material) {
 export class Effects {
   constructor(scene) {
     this.lastEvent = -1;
+    this.suit = new SuitEffects(scene);
     this.history = [];
     this.particles = [];
     this.point = new THREE.Object3D();
@@ -81,6 +83,7 @@ export class Effects {
   reset(sim) {
     this.lastEvent = -1;
     this.sim = sim;
+    this.suit.reset();
     this.history.length = 0;
     this.particles.length = 0;
   }
@@ -123,8 +126,7 @@ export class Effects {
         length,
         age: 0,
         own,
-        color:
-          weapon === "suit-pulse" ? PULSE : event.team === "red" ? RED : BLUE,
+        color: event.team === "red" ? RED : BLUE,
       });
     }
     if (!own || shell) {
@@ -210,20 +212,53 @@ export class Effects {
     }
   }
 
-  update(sim, cameraState, dt) {
+  pulseImpact(point, direction) {
+    for (let index = 0; index < 10; index++) {
+      const angle = index * 2.39996;
+      const speed = 2.8 + index * 0.21;
+      this.emitParticle(
+        point.x,
+        point.y,
+        point.z,
+        index === 0 ? 0.46 : 0.12,
+        0.23 + (index % 3) * 0.07,
+        PULSE,
+        Math.cos(angle) * speed - direction.x,
+        Math.sin(angle * 1.6) * speed - direction.y,
+        Math.sin(angle) * speed - direction.z,
+      );
+    }
+  }
+
+  update(sim, cameraState, dt, suitModel, cameraPosition) {
     if (sim !== this.sim) this.reset(sim);
+    const craft = sim?.airSupport.active;
     let ownFlash = false;
     for (const event of sim?.events ?? []) {
       if (event.id <= this.lastEvent) continue;
       this.lastEvent = event.id;
       if (event.type === "shot") {
         const own = event.sourceId === sim.player?.id;
-        this.shot(event, cameraState, own);
-        if (own && event.weapon !== "tank") ownFlash = true;
+        if (event.weapon === "suit-pulse") {
+          this.suit.shoot(
+            event,
+            craft?.kind === "suit" ? suitModel?.muzzle : null,
+          );
+        } else {
+          this.shot(event, cameraState, own);
+          if (own && event.weapon !== "tank") ownFlash = true;
+        }
       } else if (event.type === "explosion") {
         this.blast(event);
       }
     }
+    this.suit.update(
+      craft,
+      suitModel,
+      cameraPosition ?? cameraState,
+      dt,
+      (point, direction) => this.pulseImpact(point, direction),
+    );
     this.updateTrace(dt);
     this.updateParticles(dt);
     return ownFlash;

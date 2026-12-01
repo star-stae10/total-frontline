@@ -58,6 +58,7 @@ import {
   SUIT,
 } from "./logic/suit.js";
 import { getMap, selectMap } from "./map.js";
+import { suitPaintId } from "./suit-paint.js";
 
 export { LOADOUTS, WEAPONS };
 export const FIXED_STEP = STEP;
@@ -82,6 +83,7 @@ function optionsFor(options) {
   return {
     ...options,
     map: getMap(options.map).id,
+    suitPaint: suitPaintId(options.suitPaint),
     team,
     blue: Math.floor(number(options.blue, 30, team === "blue" ? 1 : 0, 150)),
     red: Math.floor(number(options.red, 30, team === "red" ? 1 : 0, 150)),

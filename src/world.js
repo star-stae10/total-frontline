@@ -738,20 +738,27 @@ export class View {
     const craft = sim?.airSupport.active;
     const assembly = sim?.suit.assembly;
     const active = craft?.kind === "suit";
-    if (!assembly && !(active && state.thirdPerson)) {
+    if (!assembly && !active) {
       if (this.suitModel) this.suitModel.group.visible = false;
       return;
     }
     const player = sim.player;
-    if (this.suitModel?.team !== player.team) {
+    const paint = sim.options.suitPaint;
+    if (
+      this.suitModel?.team !== player.team ||
+      this.suitModel.paint !== paint
+    ) {
       if (this.suitModel) {
         this.scene.remove(this.suitModel.group);
         disposeScene(this.suitModel.group);
       }
-      this.suitModel = { ...makeSuit(player.team), team: player.team };
+      this.suitModel = {
+        ...makeSuit(player.team, paint),
+        team: player.team,
+        paint,
+      };
       this.scene.add(this.suitModel.group);
     }
-    this.suitModel.group.visible = true;
     this.suitModel.group.position.set(player.x, player.y, player.z);
     this.suitModel.group.rotation.y = assembly?.yaw ?? craft.yaw;
     animateSuit(this.suitModel, {
@@ -765,6 +772,7 @@ export class View {
       thrust: craft?.thrust,
       firing: active && sim.time - craft.shotAt < 0.14,
     });
+    if (!assembly && !state.thirdPerson) this.suitModel.group.visible = false;
   }
 
   animateWeapon(sim, state, dt, ownFlash) {
@@ -875,7 +883,13 @@ export class View {
     this.animateForces(menu ? null : sim, cameraState);
     this.animateFacilities(menu ? null : sim, cameraState);
     this.animateSuit(menu ? null : sim, cameraState);
-    const flash = this.effects.update(menu ? null : sim, cameraState, dt);
+    const flash = this.effects.update(
+      menu ? null : sim,
+      cameraState,
+      dt,
+      this.suitModel,
+      this.camera.position,
+    );
     const showWeapon = this.animateWeapon(
       sim,
       { ...cameraState, menu },

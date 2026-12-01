@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { briefingFor } from "../src/briefing.js";
 import { Battle, FIXED_STEP, WEAPONS } from "../src/sim.js";
 import { updateAI } from "../src/logic/ai.js";
 import { blast, shootSoldier } from "../src/logic/combat.js";
@@ -550,4 +551,22 @@ test("城市地图拥有独立据点，切换不同战役时恢复各自空间�
   frontier.step(1, { moveZ: 1 });
   assert.equal(city.elapsed, 1);
   assert.equal(frontier.elapsed, 1);
+});
+
+test("战地简报随地图和阵营切换，旧配置仍使用边境蓝军剧情", () => {
+  const briefs = ["frontier", "city"].flatMap((map) =>
+    ["blue", "red"].map((team) => briefingFor(map, team)),
+  );
+  assert.equal(new Set(briefs.map((b) => b.title)).size, 2);
+  assert.equal(new Set(briefs.map((b) => b.reason)).size, 4);
+  assert.equal(new Set(briefs.map((b) => b.opening)).size, 4);
+  assert.deepEqual(briefingFor(undefined, undefined), briefs[0]);
+});
+
+test("战衣涂装保留玩家的选择，缺省或失效的值恢复阵营原色", () => {
+  for (const suitPaint of ["ivory", "graphite"]) {
+    assert.equal(still({ suitPaint }).options.suitPaint, suitPaint);
+  }
+  assert.equal(still().options.suitPaint, "team");
+  assert.equal(still({ suitPaint: "unknown" }).options.suitPaint, "team");
 });

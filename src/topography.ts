@@ -19,6 +19,7 @@ export function landscape(layout: ReturnType<typeof getMap> = MAP) {
         (j / n - 0.5) * layout.size,
       );
   const city = layout.id === "city";
+  const contour = city ? 2.5 : 5;
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const idx = j * n + i,
@@ -26,13 +27,16 @@ export function landscape(layout: ReturnType<typeof getMap> = MAP) {
         left = heights[idx - (i ? 1 : 0)],
         up = heights[idx - (j ? n : 0)];
       const edge =
-        Math.floor(h / 5) !== Math.floor(left / 5) ||
-        Math.floor(h / 5) !== Math.floor(up / 5);
+        Math.floor(h / contour) !== Math.floor(left / contour) ||
+        Math.floor(h / contour) !== Math.floor(up / contour);
       const light = Math.min(
         36,
         Math.max(
           -8,
-          h * 0.33 + (h - left) * 2 + (h - up) * 1.8 + (edge ? 14 : 0),
+          h * (city ? 1.1 : 0.33) +
+            (h - left) * (city ? 4.8 : 2) +
+            (h - up) * (city ? 4.5 : 1.8) +
+            (edge ? 14 : 0),
         ),
       );
       const k = idx * 4;
