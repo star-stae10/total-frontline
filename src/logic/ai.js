@@ -25,6 +25,7 @@ import {
   waypoint,
 } from "./spatial.js";
 import { driveTank, enterTank } from "./vehicles.js";
+import { isStructure, structureAimHeight } from "./siege.js";
 
 const formationRadius = 15;
 const aiWeapons = [
@@ -238,7 +239,7 @@ function enemyWithinSight(battle, soldier, body, tank) {
       })
     )
       continue;
-    if (enemy !== soldier.target) {
+    if (battle.siege?.lanes.length !== 1 && enemy !== soldier.target) {
       const reaction = playerTarget ? skill.playerReaction : skill.thought;
       soldier.fireAt =
         battle.time +
@@ -251,6 +252,23 @@ function enemyWithinSight(battle, soldier, body, tank) {
     return enemy;
   }
   return null;
+}
+
+function reactToTarget(battle, soldier, previousTarget, skill) {
+  if (!soldier.target || soldier.target === previousTarget) return;
+  if (isStructure(soldier.target)) {
+    soldier.fireAt = battle.time + skill.thought * 0.45;
+  } else {
+    const playerTarget = isPlayerControlled(battle, soldier.target);
+    const reaction = playerTarget ? skill.playerReaction : skill.thought;
+    soldier.fireAt =
+      battle.time +
+      reaction *
+        (playerTarget
+          ? 0.85 + battle.random() * 0.3
+          : 0.6 + battle.random() * 0.6);
+  }
+  soldier.burstShots = 0;
 }
 
 function goalAtPoint(soldier, point, vehicle) {
@@ -308,12 +326,33 @@ function think(battle, soldier, body, tank) {
   const skill = AI[battle.options.difficulty];
   soldier.decisionAt =
     battle.time + skill.thought * (0.84 + battle.random() * 0.4);
+  const previousTarget = soldier.target;
   soldier.target = enemyWithinSight(battle, soldier, body, tank);
   const command = battle.commander.goalFor(soldier);
+  const siege = battle.siege?.mission(soldier, body, tank);
+  const oneLane = battle.siege?.lanes.length === 1;
+  if (battle.siege)
+    soldier.siegeAssault = oneLane && !command && Boolean(siege?.assault);
   let goal = command
     ? commandPosition(soldier, command, tank)
-    : goalAtPoint(soldier, soldier.order?.point, Boolean(tank));
+    : (siege?.goal ??
+      goalAtPoint(soldier, soldier.order?.point, Boolean(tank)));
+  if (siege?.target && !command) {
+    const canPrioritizeStructure =
+      oneLane &&
+      soldier.target &&
+      distanceSquared(soldier.target, body) > 21 ** 2 &&
+      (tank || soldier.siegeRole !== "infantry" || soldier.index % 3 === 0);
+    if (!soldier.target || canPrioritizeStructure) {
+      soldier.target = siege.target;
+      goal = body;
+      if (!oneLane && previousTarget !== soldier.target)
+        soldier.fireAt = battle.time + skill.thought * 0.45;
+    }
+  }
+  if (oneLane) reactToTarget(battle, soldier, previousTarget, skill);
   if (
+    !battle.siege &&
     !command &&
     !tank &&
     !soldier.target &&
@@ -337,11 +376,11 @@ function think(battle, soldier, body, tank) {
       goal = freeTank;
     }
   }
-  if (!tank && soldier.currentSlot?.reload > 0)
+  if (!battle.siege && !tank && soldier.currentSlot?.reload > 0)
     goal = findCover(soldier, soldier.target) ?? goal;
   if (tank && tank.ammo === 0) goal = tank.home;
   const close = distanceSquared(body, goal) < (tank ? 8 : 1.25) ** 2;
-  soldier.navGoal = close ? null : waypoint(body, goal, Boolean(tank));
+  soldier.navGoal = close ? null : waypoint(body, goal, Boolean(tank), oneLane);
 }
 
 function checkRecovery(battle, soldier, body, moving) {
@@ -357,8 +396,13 @@ function checkRecovery(battle, soldier, body, moving) {
     battle.recoveries++;
     soldier.decisionAt = battle.time;
     soldier.target = null;
+    const command = battle.commander.goalFor(soldier);
+    const vehicle = Boolean(soldier.tankId);
+    const oneLane = battle.siege?.lanes.length === 1;
+    const siege = battle.siege?.mission(soldier, body, vehicle);
     const goal =
-      battle.commander.goalFor(soldier)?.point ??
+      command?.point ??
+      siege?.goal ??
       soldier.order?.point ??
       MAP.bases[soldier.team];
     const angle = battle.random() * Math.PI * 2;
@@ -366,9 +410,9 @@ function checkRecovery(battle, soldier, body, moving) {
     const dz = Math.cos(angle);
     const x = body.x + dx * 7;
     const z = body.z + dz * 7;
-    soldier.navGoal = clearMove(body.x, body.z, x, z, Boolean(soldier.tankId))
+    soldier.navGoal = clearMove(body.x, body.z, x, z, vehicle)
       ? { x, z }
-      : waypoint(body, goal, Boolean(soldier.tankId));
+      : waypoint(body, goal, vehicle, oneLane);
     soldier.decisionAt = battle.time + 0.95;
   }
   soldier.progressPosition = { x: body.x, z: body.z };
@@ -383,6 +427,8 @@ export function updateAI(battle, soldier, dt) {
   if (soldier.decisionAt <= battle.time) think(battle, soldier, body, tank);
   if (soldier.tankId && !tank) return;
   const target = soldier.target?.hp > 0 ? soldier.target : null;
+  if (battle.siege && soldier.target && !target)
+    soldier.decisionAt = battle.time;
   const skill = AI[battle.options.difficulty];
   const playerTarget = target && isPlayerControlled(battle, target);
   const goal = soldier.navGoal;
@@ -395,7 +441,10 @@ export function updateAI(battle, soldier, dt) {
       ? {
           yaw: aimYaw(target.x - tank.x, target.z - tank.z),
           pitch: Math.atan2(
-            target.y + (target.kind ? 0 : 1.05) - (tank.y + 2.2),
+            (isStructure(target)
+              ? structureAimHeight(target)
+              : target.y + (target.kind ? 0 : 1.05)) -
+              (tank.y + 2.2),
             Math.hypot(target.x - tank.x, target.z - tank.z),
           ),
         }
@@ -428,7 +477,11 @@ export function updateAI(battle, soldier, dt) {
           item.owner === soldier.team &&
           distanceSquared(soldier, item) < 13 ** 2,
       );
-      if (point || distanceSquared(soldier, MAP.bases[soldier.team]) < 18 ** 2)
+      if (
+        point ||
+        soldier.siegeLane ||
+        distanceSquared(soldier, MAP.bases[soldier.team]) < 18 ** 2
+      )
         battle.resupply(soldier, false);
     }
   }
@@ -436,7 +489,9 @@ export function updateAI(battle, soldier, dt) {
     soldier.ads = true;
     soldier.crouch =
       !goal ||
-      (soldier.index % 3 === 1 && distanceSquared(target, soldier) > 25 ** 2);
+      (!soldier.siegeAssault &&
+        soldier.index % 3 === 1 &&
+        distanceSquared(target, soldier) > 25 ** 2);
     face(soldier, target);
     if (engaged) {
       const range = distanceSquared(target, soldier);
@@ -477,9 +532,11 @@ export function updateAI(battle, soldier, dt) {
     const approach = target
       ? closeFight
         ? 0.42
-        : orderedAttack
-          ? 0.92
-          : skill.approach
+        : soldier.siegeAssault
+          ? 1
+          : orderedAttack
+            ? 0.92
+            : skill.approach
       : 1;
     const speed =
       (soldier.crouch ? 5.1 : 7.1) * approach * (role === "defend" ? 0.89 : 1);

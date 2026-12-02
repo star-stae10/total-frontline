@@ -13,11 +13,13 @@ import {
   heightAt,
   lineOfSight,
   soldierHit,
+  structureHit,
   tankHit,
 } from "./spatial.js";
 import { reinforcementDelay } from "./rules.js";
 import { destroyAircraft, leaveAir } from "./air.js";
 import { destroySuit } from "./suit.js";
+import { isStructure, structureAimHeight } from "./siege.js";
 
 function playerVehicle(battle) {
   const air = battle.airSupport.active;
@@ -38,6 +40,13 @@ export function isPlayerControlled(battle, target) {
 export function damage(battle, target, amount, attacker, weapon = "unknown") {
   if (!target || target.hp <= 0 || amount <= 0 || battle.winner) return false;
   if (target.isPlayer) target = playerVehicle(battle) ?? target;
+  if (attacker?.isPlayer && battle.growth) amount *= battle.growth.damage;
+  if (isStructure(target)) {
+    if (attacker?.isPlayer && battle.growth) amount *= battle.growth.building;
+    return battle.siege?.strike(target, amount, attacker, weapon) ?? false;
+  }
+  if (battle.growth && isPlayerControlled(battle, target))
+    amount *= battle.growth.armor;
   if (
     attacker &&
     attacker !== target &&
@@ -86,6 +95,7 @@ export function damage(battle, target, amount, attacker, weapon = "unknown") {
     target.deaths++;
     battle.teamStats[target.team].deaths++;
     target.respawnAt = battle.time + reinforcementDelay(battle, target);
+    if (target.siegeLane) target.siegeRemoveAt = battle.time + 4.5;
     if (target.isPlayer) {
       battle.suit.assembly = null;
       leaveAir(battle, true);
@@ -98,7 +108,7 @@ export function damage(battle, target, amount, attacker, weapon = "unknown") {
     const enemyKill =
       attacker && attacker !== target && attacker.team !== target.team;
     if (enemyKill) {
-      attacker.kills++;
+      if ("kills" in attacker) attacker.kills++;
       battle.teamStats[attacker.team].kills++;
     }
     for (const [id, source] of target.damageSources) {
@@ -163,7 +173,9 @@ export function startReload(battle, soldier) {
     slot.reserve <= 0
   )
     return false;
-  slot.reload = WEAPONS[slot.key].reload;
+  slot.reload =
+    WEAPONS[slot.key].reload *
+    (soldier.isPlayer ? (battle.growth?.reload ?? 1) : 1);
   battle.emit("reload", soldier, {
     sourceId: soldier.id,
     team: soldier.team,
@@ -186,6 +198,14 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
   let victim;
   let head = false;
   const air = battle.airSupport.active;
+  if (battle.siege) {
+    for (const site of battle.siege.structures) {
+      const hit = structureHit(origin, direction, site, limit);
+      if (hit >= limit) continue;
+      limit = hit;
+      victim = site;
+    }
+  }
   for (const target of battle.soldiers) {
     if (
       target.id === shooterId ||
@@ -316,7 +336,11 @@ export function shootSoldier(battle, soldier) {
       weapon.damage *
       falloff *
       (hit.head ? 1.52 : 1) *
-      ("deaths" in hit.victim ? 1 : hit.victim.kind ? 0.65 : 0.095);
+      ("deaths" in hit.victim || isStructure(hit.victim)
+        ? 1
+        : hit.victim.kind
+          ? 0.65
+          : 0.095);
     to.set(hit.victim, (to.get(hit.victim) ?? 0) + amount);
   }
   soldier.kick = Math.min(
@@ -343,7 +367,9 @@ export function face(soldier, target) {
   const y =
     "deaths" in target
       ? target.y + (target.crouch ? 0.86 : 1.37)
-      : target.y + (target.kind ? 0 : 1.2);
+      : isStructure(target)
+        ? structureAimHeight(target)
+        : target.y + (target.kind ? 0 : 1.2);
   soldier.yaw = aimYaw(dx, dz);
   soldier.pitch = Math.atan2(
     y - (soldier.y + eyeHeight(soldier)),
@@ -484,6 +510,7 @@ export function blast(
   const air = battle.airSupport.active;
   const targets = [...battle.soldiers, ...battle.tanks];
   if (air) targets.push(air);
+  if (battle.siege) targets.push(...battle.siege.structures);
   for (const target of targets) {
     if (target.hp <= 0 || target.tankId || (target.isPlayer && shielded))
       continue;
@@ -492,8 +519,19 @@ export function blast(
       y: target.y + (target.kind ? 0 : 0.82),
       z: target.z,
     };
-    const distance = Math.sqrt(
-      distanceSquared(origin, position) + (start.y - position.y) ** 2,
+    if (isStructure(target)) {
+      const dx = start.x - target.x;
+      const dz = start.z - target.z;
+      const spread = Math.hypot(dx, dz);
+      const edge = Math.min(1, target.radius / Math.max(spread, 0.001));
+      position.x += dx * edge;
+      position.z += dz * edge;
+      position.y = clamp(start.y, target.y + 0.25, target.y + target.height);
+    }
+    const distance = Math.hypot(
+      start.x - position.x,
+      start.y - position.y,
+      start.z - position.z,
     );
     if (distance >= radius) continue;
     const falloff = 1 - (distance / radius) ** 1.55;
@@ -513,7 +551,13 @@ export function updateProjectiles(battle, dt) {
         z: grenade.vz / speed,
       };
       const length = speed * dt;
-      const travel = groundRay(grenade, direction, length);
+      let travel = groundRay(grenade, direction, length);
+      if (battle.siege) {
+        for (const site of battle.siege.structures) {
+          const hit = structureHit(grenade, direction, site, travel);
+          if (hit < travel) travel = Math.max(0, hit - 0.025);
+        }
+      }
       grenade.x += direction.x * travel;
       grenade.y += direction.y * travel;
       grenade.z += direction.z * travel;
@@ -575,7 +619,8 @@ export function updateProjectiles(battle, dt) {
       const shielded = playerVehicle(battle);
       if (
         shell.to.victim &&
-        distanceSquared(shell.to, shell.to.victim) < 3 ** 2
+        (isStructure(shell.to.victim) ||
+          distanceSquared(shell.to, shell.to.victim) < 3 ** 2)
       ) {
         damage(battle, shell.to.victim, 132, attacker, "tank");
       }

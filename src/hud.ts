@@ -1,7 +1,8 @@
 import { teamName, clock, escapeText as esc, weapons } from "./preferences";
+import { siegeHud, siegeLanes, siegeScoreboard } from "./siege-ui";
 import { drawMap } from "./cartography";
-export const hud = (commanderKey: string) =>
-  `<div class="hud"><div class="suit-boost" id="suit-boost" aria-hidden="true"></div><div id="markers"></div><div class="tophud"><div class="flags" id="flags"></div><div class="time" id="time"></div><button class="hud-command-entry" data-act="commander" title="切换指挥官模式">指挥官 · ${esc(commanderKey)}</button></div><div class="scope" id="scope" hidden></div><div class="cross">＋</div><div class="hitmark" id="hit" hidden>×</div><div class="kill-confirmation" id="kill-confirmation" role="status" hidden><strong id="kill-label"></strong><span id="kill-target"></span></div><div class="damage" id="hurt" hidden></div><div class="tactical"><canvas id="mini" width="182" height="182"></canvas><div>TACTICAL MAP · N ↑</div></div><div class="feed" id="feed"></div><div class="loadout" id="load"></div><div class="interact" id="interact"></div><div class="suit-status" id="suit-status"></div><div class="capture" id="capture"></div><div class="status" id="fps"></div></div><div class="floating" id="float" hidden></div>`;
+export const hud = (commanderKey: string, siege = false, growthKey = "") =>
+  `<div class="hud"><div class="suit-boost" id="suit-boost" aria-hidden="true"></div><div id="markers"></div><div class="tophud${siege ? " siege-tophud" : ""}"><div class="flags" id="flags"></div><div class="time" id="time"></div>${growthKey ? `<button class="hud-growth-entry" data-act="growth" data-key="${esc(growthKey)}" disabled></button>` : ""}<button class="hud-command-entry" data-act="commander" title="切换指挥官模式">指挥官 · ${esc(commanderKey)}</button></div><div class="scope" id="scope" hidden></div><div class="cross">＋</div><div class="hitmark" id="hit" hidden>×</div><div class="kill-confirmation" id="kill-confirmation" role="status" hidden><strong id="kill-label"></strong><span id="kill-target"></span></div><div class="damage" id="hurt" hidden></div><div class="tactical"><canvas id="mini" width="182" height="182"></canvas><div>TACTICAL MAP · N ↑</div></div><div class="feed" id="feed"></div><div class="loadout" id="load"></div><div class="interact" id="interact"></div><div class="suit-status" id="suit-status"></div><div class="capture" id="capture"></div><div class="status" id="fps"></div></div><div class="floating" id="float" hidden></div>`;
 export const el = (id: string) => document.getElementById(id)!;
 export function flags(s: any) {
   return s.points
@@ -12,6 +13,7 @@ export function flags(s: any) {
     .join("");
 }
 export function scoreboard(s: any) {
+  if (s.siege) return siegeScoreboard(s);
   return `<table class="table"><thead><tr><th>阵营</th><th>兵力</th><th>击杀</th><th>阵亡</th><th>助攻</th><th>占领</th><th>据点</th></tr></thead><tbody>${[
     "blue",
     "red",
@@ -35,21 +37,36 @@ export function refreshHud(
 ) {
   const p = s.player,
     t = p.tankId != null ? s.tanks.find((v: any) => v.id === p.tankId) : null;
-  el("flags").innerHTML =
-    '<span class="armycount sky">蓝 ' +
-    s.counts.blue +
-    "</span>" +
-    flags(s) +
-    '<span class="armycount ember">' +
-    s.counts.red +
-    " 红</span>";
-  el("time").textContent =
-    s.options.mode === "timed"
-      ? "" + (s.overtime ? "加时争夺　" : "限时争夺　") + clock(s.remaining)
-      : "全面征服　" +
-        (s.holdTeam
-          ? teamName(s.holdTeam) + " " + Math.floor(s.holdTime) + "/15"
-          : clock(s.elapsed));
+  if (s.siege) {
+    el("flags").innerHTML = siegeHud(s);
+    el("time").innerHTML =
+      `<div class="siege-lanes">${siegeLanes(s.siege)}</div>`;
+    const growth =
+      document.querySelector<HTMLButtonElement>("[data-act=growth]");
+    if (growth) {
+      const ready = s.growth.offer.length > 0;
+      growth.disabled = !ready;
+      growth.textContent = ready
+        ? `资源 ${s.growth.credits} · 选择强化 ${growth.dataset.key}`
+        : `战斗资源 ${s.growth.credits}/${s.growth.nextCost}`;
+    }
+  } else {
+    el("flags").innerHTML =
+      '<span class="armycount sky">蓝 ' +
+      s.counts.blue +
+      "</span>" +
+      flags(s) +
+      '<span class="armycount ember">' +
+      s.counts.red +
+      " 红</span>";
+    el("time").textContent =
+      s.options.mode === "timed"
+        ? "" + (s.overtime ? "加时争夺　" : "限时争夺　") + clock(s.remaining)
+        : "全面征服　" +
+          (s.holdTeam
+            ? teamName(s.holdTeam) + " " + Math.floor(s.holdTime) + "/15"
+            : clock(s.elapsed));
+  }
   const air = s.airSupport.active;
   const weapon = t
     ? "坦克主炮"

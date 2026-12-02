@@ -450,6 +450,22 @@ function instance(scene, geometry, material, capacity) {
   return mesh;
 }
 
+function assaultArmor(team) {
+  const model = new Model()
+    .box(0, 1.12, 0.22, 0.38, 0.48, 0.22, HARDWARE)
+    .box(0, 1.24, -0.18, 0.36, 0.29, 0.08, ARMOR[team])
+    .box(0, 1.1, -0.229, 0.12, 0.05, 0.023, TEAM_COLORS[team]);
+  for (const side of [-1, 1]) {
+    model.box(side * 0.265, 1.37, 0, 0.18, 0.18, 0.25, ARMOR[team], [
+      0,
+      0,
+      side * 0.24,
+    ]);
+    model.box(side * 0.157, 1.13, 0.347, 0.07, 0.25, 0.03, TEAM_COLORS[team]);
+  }
+  return model.geometry();
+}
+
 export function makeForces(scene, capacity = 256) {
   const material = mat();
   const forces = {};
@@ -460,6 +476,7 @@ export function makeForces(scene, capacity = 256) {
       body: instance(active, torso(team), material, capacity),
       legs: instance(active, leg(team), material, capacity * 2),
       arms: instance(active, arms(team), material, capacity),
+      assault: instance(active, assaultArmor(team), material, capacity),
       hull: instance(active, tankHull(team), material, 12),
       turret: instance(active, turret(team), material, 12),
       barrel: instance(active, cannon(team), material, 12),

@@ -41,21 +41,36 @@ export class Commander {
     this.membership = new Map();
     this.active = new Set();
     this.nextUpdate = 0;
-    for (const soldier of battle.soldiers) {
-      if (soldier.team !== battle.player.team || soldier === battle.player)
-        continue;
-      const id = String(soldier.squad + 1);
-      if (!this.squads.has(id))
-        this.squads.set(id, {
-          id,
-          name: `${String(id).padStart(2, "0")} 小队`,
-          members: [],
-          order: null,
-        });
-      const squad = this.squads.get(id);
-      squad.members.push(soldier);
-      this.membership.set(soldier, squad);
-    }
+    for (const soldier of battle.soldiers) this.addSoldier(soldier);
+  }
+
+  addSoldier(soldier) {
+    const { player } = this.battle;
+    if (soldier.team !== player.team || soldier === player) return;
+    const id = String(soldier.squad + 1);
+    if (!this.squads.has(id))
+      this.squads.set(id, {
+        id,
+        name: soldier.siegeLane
+          ? `${soldier.siegeLane.name} · 第 ${this.battle.siege.wave} 波`
+          : `${String(id).padStart(2, "0")} 小队`,
+        members: [],
+        order: null,
+      });
+    const squad = this.squads.get(id);
+    squad.members.push(soldier);
+    this.membership.set(soldier, squad);
+  }
+
+  removeSoldier(soldier) {
+    const squad = this.membership.get(soldier);
+    if (!squad) return;
+    this.membership.delete(soldier);
+    const index = squad.members.indexOf(soldier);
+    if (index >= 0) squad.members.splice(index, 1);
+    if (squad.members.length > 0) return;
+    this.active.delete(squad);
+    this.squads.delete(squad.id);
   }
 
   squadFor(soldier) {

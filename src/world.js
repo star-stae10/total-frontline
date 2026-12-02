@@ -11,6 +11,7 @@ import {
   TEAM_COLORS,
 } from "./art/models.js";
 import { Effects } from "./art/effects.js";
+import { SiegeVisuals } from "./art/siege.js";
 import {
   animateSuit,
   makeSuit,
@@ -301,6 +302,7 @@ export class View {
     this.scenery = buildScenery(this.scene);
     this.forces = makeForces(this.scene);
     this.effects = new Effects(this.scene);
+    this.siege = new SiegeVisuals(this.scene);
     this.flags = [
       ...MAP.points.map((point) =>
         makeFlag(
@@ -594,6 +596,22 @@ export class View {
         poseHeight,
         1,
       );
+      if (soldier.siegeRole === "super" || soldier.siegeRole === "siege") {
+        const span = soldier.siegeRole === "super" ? 1.16 : 1.06;
+        this.transform(
+          parts.assault,
+          parts.assault.count++,
+          x,
+          y + bob,
+          z,
+          crouch ? 0.1 : 0,
+          yaw,
+          0,
+          span,
+          poseHeight,
+          1,
+        );
+      }
       this.transform(
         parts.arms,
         parts.arms.count++,
@@ -680,23 +698,24 @@ export class View {
     const flight = air?.active;
     const piloting = flight?.kind === "helicopter";
     const remote = flight?.kind === "drone";
-    const facilities = air
-      ? [
-          ...sim.facilities,
-          piloting
-            ? { ...flight, y: flight.y - 1.5, inUse: !state.thirdPerson }
-            : air.helicopter,
-          air.drone,
-          {
-            ...(remote ? flight : air.drone),
-            id: "drone-airframe",
-            kind: "drone-airframe",
-            y: remote ? flight.y : air.drone.y + 1.29,
-            inUse: remote && !state.thirdPerson,
-            readyAt: remote ? 0 : air.droneReadyAt,
-          },
-        ]
-      : [];
+    const facilities =
+      air && air.enabled !== false
+        ? [
+            ...sim.facilities,
+            piloting
+              ? { ...flight, y: flight.y - 1.5, inUse: !state.thirdPerson }
+              : air.helicopter,
+            air.drone,
+            {
+              ...(remote ? flight : air.drone),
+              id: "drone-airframe",
+              kind: "drone-airframe",
+              y: remote ? flight.y : air.drone.y + 1.29,
+              inUse: remote && !state.thirdPerson,
+              readyAt: remote ? 0 : air.droneReadyAt,
+            },
+          ]
+        : (sim?.facilities ?? []);
     for (const info of facilities) {
       if (!this.facilities.has(info.id))
         this.facilities.set(info.id, makeFacility(this.scene, info));
@@ -896,6 +915,8 @@ export class View {
     this.setCamera(cameraState, menu);
     for (const preview of this.previewTanks) preview.visible = menu;
     for (const flag of this.flags) {
+      flag.group.visible = menu || !sim?.siege || !flag.pointId;
+      if (!flag.group.visible) continue;
       const point =
         flag.pointId &&
         (sim?.points ?? MAP.points).find((entry) => entry.id === flag.pointId);
@@ -907,10 +928,19 @@ export class View {
     }
     if (this.terrain.water)
       this.terrain.water.material.uniforms.time.value = this.elapsed;
+    this.siege.update(
+      menu ? null : sim,
+      this.camera.position,
+      cameraState.overview ? 1400 : this.renderDistance,
+      dt,
+    );
     this.animateForces(menu ? null : sim, cameraState);
     this.animateFacilities(menu ? null : sim, {
       ...cameraState,
-      thirdPerson: cameraState.thirdPerson || Boolean(cameraState.overview),
+      thirdPerson:
+        cameraState.thirdPerson ||
+        Boolean(cameraState.overview) ||
+        Boolean(cameraState.ending),
     });
     this.animateSuit(menu ? null : sim, cameraState);
     const flash = this.effects.update(
@@ -925,7 +955,10 @@ export class View {
       {
         ...cameraState,
         menu,
-        thirdPerson: cameraState.thirdPerson || Boolean(cameraState.overview),
+        thirdPerson:
+          cameraState.thirdPerson ||
+          Boolean(cameraState.overview) ||
+          Boolean(cameraState.ending),
       },
       dt,
       flash,
@@ -958,6 +991,7 @@ export class View {
   }
 
   dispose() {
+    this.siege.dispose();
     disposeScene(this.scene);
     disposeScene(this.hands);
     this.sun.shadow.dispose();

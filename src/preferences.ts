@@ -1,3 +1,5 @@
+import { SIEGE_DEFAULTS } from "./logic/siege-layout.js";
+
 export const weapons = {
   rifle: "突击步枪",
   smg: "冲锋枪",
@@ -6,6 +8,12 @@ export const weapons = {
   shotgun: "霰弹枪",
   pistol: "手枪",
 };
+type SiegeSettings = {
+  -readonly [
+    K in keyof typeof SIEGE_DEFAULTS
+  ]: (typeof SIEGE_DEFAULTS)[K] extends number ? number : boolean;
+};
+export const siegeDefaults: SiegeSettings = { ...SIEGE_DEFAULTS };
 export const defaults = {
   map: "frontier",
   suitPaint: "team",
@@ -13,6 +21,7 @@ export const defaults = {
   blue: 30,
   red: 30,
   mode: "timed",
+  siege: siegeDefaults,
   duration: 600,
   difficulty: "normal",
   respawn: 5,
@@ -46,6 +55,7 @@ export const keyDefaults = {
   camera: "KeyC",
   suit: "KeyV",
   commander: "KeyK",
+  growth: "KeyU",
 };
 export const keyNames = {
   forward: "前进",
@@ -67,6 +77,7 @@ export const keyNames = {
   camera: "切换第一 / 第三人称",
   suit: "召唤霁光战衣",
   commander: "切换指挥官模式",
+  growth: "选择水晶战强化",
 };
 export const prefDefaults = {
   sensitivity: 1,

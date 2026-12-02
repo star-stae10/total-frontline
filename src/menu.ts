@@ -11,6 +11,7 @@ import {
 import { getMap, MAPS } from "./map.js";
 import { briefingFor } from "./briefing.js";
 import { briefingScene } from "./briefing-scene";
+import { upgrades } from "./logic/siege-growth.js";
 import { suitPaintId, suitPaints } from "./suit-paint.js";
 export type Setup = typeof defaults;
 export type Prefs = typeof prefDefaults;
@@ -20,7 +21,7 @@ const logo =
   '<span class="emblem" aria-hidden="true"><i></i><i></i><i></i></span>';
 export const mast = `<header class="mast"><div class="brand">${logo}<b>FRONTLINE</b><span>COMMAND</span></div><div class="sys"><i></i> 系统在线 <b>/</b> LOCAL</div></header>`;
 export const home = (map: string) =>
-  `${mast}<main class="home"><div class="hero"><div class="kicker"><i></i> SINGLE PLAYER &nbsp; / &nbsp; CONQUEST</div><h1>全面战线<span>TOTAL FRONTLINE</span></h1><p>选择阵营，部署前线，争夺战场控制权。</p><div class="actions">${button("deploy", "<b>▶</b> 快速部署 <span>↗</span>", "primary")}${button("setup", "自定义战役 <span>＋</span>", "secondary")}</div><nav>${button("guide", "操作手册")}${button("armory", "装备图鉴")}${button("history", "战斗记录")}${button("settings", "游戏设置")}</nav></div><section class="theater"><div class="region"><i></i> 战区侦察 <small>LIVE</small></div><div class="region-map"><canvas id="overview" width="250" height="115"></canvas></div><div class="region-caption"><div><small>当前战场</small><strong>${getMap(map).name}</strong></div><b>5 <small>据点</small></b></div></section></main><footer><span>TF &nbsp; / &nbsp; 战区指挥终端</span><span>单人战役 &nbsp; · &nbsp; 本地运行</span></footer>`;
+  `${mast}<main class="home"><div class="hero"><div class="kicker"><i></i> SINGLE PLAYER &nbsp; / &nbsp; CONQUEST</div><h1>全面战线<span>TOTAL FRONTLINE</span></h1><p>选择阵营，部署前线，争夺战场控制权。</p><div class="actions">${button("deploy", "<b>▶</b> 快速部署 <span>↗</span>", "primary")}${button("setup", "自定义战役 <span>＋</span>", "secondary")}${button("setup-siege", "水晶攻防战", "secondary")}</div><nav>${button("guide", "操作手册")}${button("armory", "装备图鉴")}${button("history", "战斗记录")}${button("settings", "游戏设置")}</nav></div><section class="theater"><div class="region"><i></i> 战区侦察 <small>LIVE</small></div><div class="region-map"><canvas id="overview" width="250" height="115"></canvas></div><div class="region-caption"><div><small>当前战场</small><strong>${getMap(map).name}</strong></div><b>5 <small>据点</small></b></div></section></main><footer><span>TF &nbsp; / &nbsp; 战区指挥终端</span><span>单人战役 &nbsp; · &nbsp; 本地运行</span></footer>`;
 export const panel = (
   eyebrow: string,
   title: string,
@@ -52,13 +53,24 @@ const num = (
   `<label>${label}<input name="${k}" type="number" required value="${v}" min="${min}" max="${max}" step="${step}"></label>`;
 const check = (k: string, label: string, v: boolean) =>
   `<label class="check"><input name="${k}" type="checkbox" ${v ? "checked" : ""}>${label}</label>`;
-export function briefingContent(map: string, team: string) {
+export function briefingContent(map: string, team: string, siege = false) {
+  if (siege) {
+    return `<header class="briefing-head"><h3>水晶攻防战</h3><span>${teamName(team)}</span></header>${briefingScene(map, team)}<p>跟随基地出兵，在任意一路击退敌军并摧毁沿线防御塔。</p><p class="briefing-order">启用屏障时，攻破任意一路即可解除敌方水晶保护。摧毁水晶即可获胜，防御塔在本局中不会重建。</p>`;
+  }
   const { title, role, setting, reason, order } = briefingFor(map, team);
   return `<header class="briefing-head"><h3>${esc(title)}</h3><span>${esc(role)}</span></header>${briefingScene(map, team)}<p>${esc(setting)}</p><p>${esc(reason)}</p><p class="briefing-order">${esc(order)}</p>`;
 }
 
-export function openingBriefing(map: string, team: string) {
-  const { title, incident, role, opening, order } = briefingFor(map, team);
+export function openingBriefing(map: string, team: string, siege = false) {
+  const { title, incident, role, opening, order } = siege
+    ? {
+        title: "水晶攻防战",
+        incident: "两座基地水晶为沿线防御塔供能。双方援军即将分路进入战场。",
+        role: teamName(team),
+        opening: "跟随己方士兵推进。集中攻破一条路线，为进攻敌方基地打开通道。",
+        order: "守住己方基地，摧毁敌方水晶。",
+      }
+    : briefingFor(map, team);
   return `<section class="opening-view" data-phase="0">
     ${briefingScene(map, team)}
     <div class="opening-briefing" id="opening-briefing">
@@ -72,11 +84,11 @@ export function openingBriefing(map: string, team: string) {
   </section>`;
 }
 
-export function briefing(map: string, team: string) {
+export function briefing(map: string, team: string, siege = false) {
   return panel(
     "FIELD BRIEFING",
     "战地简报",
-    `<section class="briefing">${briefingContent(map, team)}</section>`,
+    `<section class="briefing">${briefingContent(map, team, siege)}</section>`,
     "pause",
   );
 }
@@ -94,12 +106,79 @@ export function setup(o: Setup) {
         `<label class="paint-choice" data-paint="${id}"><input type="radio" name="suitPaint" value="${id}"${id === paint ? " checked" : ""}><i aria-hidden="true"></i><span>${name}</span></label>`,
     )
     .join("");
+  const siege = o.mode === "siege";
   return panel(
     "BATTLE CONFIGURATION",
     "自定义战役",
-    `<form id="setup" data-team="${o.team === "red" ? "red" : "blue"}"><h3>战场部署 <small>五点争夺</small></h3><div class="formgrid">${select("map", "战场地图", maps, o.map)}${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服" }, o.mode)}${select("weapon", "初始装备", weapons, o.weapon)}${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}${num("blue", "蓝军兵力", o.blue, 1, 30)}${num("red", "红军兵力", o.red, 1, 30)}${num("duration", "限时时长（秒）", o.duration, 10, 7200)}${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}${num("seed", "战场随机种子", o.seed, 1, 2147483647)}</div><fieldset class="suit-paints"><legend>霁光战衣涂装</legend><div class="paint-choices">${paints}</div></fieldset><section id="setup-briefing" class="briefing" aria-live="polite">${briefingContent(o.map, o.team)}</section><h3>初始控制权</h3><div class="owners">${points.map((point, i) => select("owner" + i, point.id + " " + point.name, owners, o.owners[i])).join("")}</div><div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("mortar", "启用迫击炮", o.mortar)}${check("friendlyFire", "友军伤害", o.friendlyFire)}${check("overtime", "平局加时", o.overtime)}${check("commanderPause", "指挥期间暂停战斗", o.commanderPause)}</div><button class="primary">部署到战场 →</button></form>`,
+    `<form id="setup" data-team="${o.team === "red" ? "red" : "blue"}">
+      <h3>战场部署</h3>
+      <div class="formgrid">
+        ${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服", siege: "水晶攻防战" }, o.mode)}
+        ${select("map", "战场地图", maps, o.map)}
+        ${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}
+        ${select("weapon", "初始装备", weapons, o.weapon)}
+        ${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}
+        ${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}
+        ${num("seed", "战场随机种子", o.seed, 1, 2147483647)}
+      </div>
+      <fieldset class="setup-mode-options" id="capture-options" ${siege ? "hidden disabled" : ""}>
+        <legend>据点规则</legend>
+        <div class="formgrid">
+          ${num("blue", "蓝军兵力", o.blue, 1, 30)}
+          ${num("red", "红军兵力", o.red, 1, 30)}
+          ${num("duration", "限时时长（秒）", o.duration, 10, 7200)}
+        </div>
+        <div class="owners">${points.map((point, i) => select("owner" + i, point.id + " " + point.name, owners, o.owners[i])).join("")}</div>
+        <div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("overtime", "平局加时", o.overtime)}</div>
+      </fieldset>
+      <fieldset class="setup-mode-options" id="siege-options" ${siege ? "" : "hidden disabled"}>
+        <legend>水晶战规则</legend>
+        <div class="formgrid">
+          ${num("siege.lanes", "进攻路线", o.siege.lanes, 1, 4)}
+          ${num("siege.towers", "每路每方防御塔", o.siege.towers, 1, 5)}
+          ${num("siege.towerHealth", "防御塔生命倍率", o.siege.towerHealth, 0.25, 4, 0.05)}
+          ${num("siege.towerDamage", "防御塔伤害倍率", o.siege.towerDamage, 0.25, 4, 0.05)}
+          ${num("siege.crystalHealth", "水晶生命倍率", o.siege.crystalHealth, 0.25, 4, 0.05)}
+          ${num("siege.waveInterval", "出兵间隔（秒）", o.siege.waveInterval, 3, 90)}
+          ${num("siege.waveSize", "每路每方单波兵力", o.siege.waveSize, 1, 12)}
+          ${num("siege.maxAlive", "每路每方存活上限", o.siege.maxAlive, 1, Math.floor(120 / o.siege.lanes))}
+          ${num("siege.eliteEvery", "每隔几波强化（0 关闭）", o.siege.eliteEvery, 0, 20)}
+          ${num("siege.timeLimit", "时间上限（秒，0 不限）", o.siege.timeLimit, 0, 86400)}
+        </div>
+        <div class="checks">
+          ${check("siege.superSoldiers", "启用破路超级士兵", o.siege.superSoldiers)}
+          ${check("siege.vehicles", "启用坦克和其他载具", o.siege.vehicles)}
+          ${check("siege.suit", "启用霁光战衣", o.siege.suit)}
+          ${check("siege.growth", "启用局内成长", o.siege.growth)}
+          ${check("siege.shield", "启用水晶保护屏障", o.siege.shield)}
+        </div>
+      </fieldset>
+      <fieldset class="suit-paints"><legend>霁光战衣涂装</legend><div class="paint-choices">${paints}</div></fieldset>
+      <section id="setup-briefing" class="briefing" aria-live="polite">${briefingContent(o.map, o.team, siege)}</section>
+      <div class="checks">
+        ${check("mortar", "启用迫击炮", o.mortar)}
+        ${check("friendlyFire", "友军伤害", o.friendlyFire)}
+        ${check("commanderPause", "指挥期间暂停战斗", o.commanderPause)}
+      </div>
+      <button class="primary">部署到战场 →</button>
+    </form>`,
   );
 }
+
+export function siegeUpgrade(growth: {
+  credits: number;
+  nextCost: number;
+  offer: (keyof typeof upgrades)[];
+}) {
+  return panel(
+    "FIELD UPGRADES",
+    "战斗强化",
+    `<p>战斗资源 ${growth.credits} · 本次消耗 ${growth.nextCost} · 选择一项</p>
+    <div class="catalog siege-upgrades">${growth.offer.map((key) => `<article><h3>${esc(upgrades[key].name)}</h3><p>${esc(upgrades[key].text)}</p>${button("upgrade-" + key, "选择", "secondary")}</article>`).join("")}</div>`,
+    "resume",
+  );
+}
+
 export function settings(p: Prefs, back: string) {
   const quality = { low: "低", medium: "中", high: "高" };
   return panel(
@@ -122,7 +201,7 @@ export function guide(p: Prefs) {
   return panel(
     "FIELD MANUAL",
     "操作手册",
-    `<p>进入据点范围即可参与占领。双方同时在场时进度暂停。全面征服需控制五个据点并保持 15 秒，限时争夺以结束时的据点数决定胜负。靠近己方补给箱按交互键补给，按配装键选择武器。</p><p>触屏操作使用左侧摇杆移动，在屏幕右半侧空白处拖动视角。飞行时，「跳跃」和「蹲伏」会切换成「上升」和「下降」。击杀三名敌兵可召唤霁光战衣，也可在己方占领的据点使用变身器。</p><div class="keygrid">${Object.entries(
+    `<p>进入据点范围即可参与占领。双方同时在场时进度暂停。全面征服需控制五个据点并保持 15 秒，限时争夺以结束时的据点数决定胜负。水晶攻防战中跟随波次推进，攻破一路后可摧毁敌方水晶。靠近己方补给箱按交互键补给，按配装键选择武器。</p><p>触屏操作使用左侧摇杆移动，在屏幕右半侧空白处拖动视角。飞行时，「跳跃」和「蹲伏」会切换成「上升」和「下降」。击杀三名敌兵可召唤霁光战衣，也可在己方占领的据点使用变身器。</p><div class="keygrid">${Object.entries(
       keyNames,
     )
       .map(
@@ -161,7 +240,7 @@ export function history(records: any[], totals: any) {
             .slice(0, 30)
             .map(
               (r) =>
-                `<div class="row"><b>${esc(r.date)}</b><span>${teamName(r.team)} · ${r.winner === "draw" ? "平局" : teamName(r.winner) + "获胜"}</span><samp>${clock(r.time)}</samp></div>`,
+                `<div class="row"><b>${esc(r.date)}</b><span>${r.mode === "siege" ? "水晶攻防战 · " : ""}${teamName(r.team)} · ${r.winner === "draw" ? "平局" : teamName(r.winner) + "获胜"}</span><samp>${clock(r.time)}</samp></div>`,
             )
             .join("")
         : "<p>首场战役结束后，这里将保存对局结果。</p>"

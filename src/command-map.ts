@@ -1,3 +1,4 @@
+import { drawSiegeMap } from "./siege-ui";
 import { tacticalTerrain } from "./cartography";
 import { selectMap } from "./map.js";
 import { lineOfSight } from "./logic/spatial.js";
@@ -197,7 +198,7 @@ export class CommandMap {
       )
         continue;
       if (
-        (radar.owner === p.team &&
+        (radar?.owner === p.team &&
           Math.hypot(unit.x - radar.x, unit.z - radar.z) < 85) ||
         (p.hp > 0 &&
           Math.hypot(unit.x - eye.x, unit.z - eye.z) < 72 &&
@@ -295,6 +296,7 @@ export class CommandMap {
       c.lineTo(corner.x + edge, corner.y + offset);
     }
     c.stroke();
+    if (sim.siege) drawSiegeMap(c, sim.siege, (at) => this.point(at));
     this.drawOrders?.(c);
     for (const spot of sim.spawnChoices().filter((spot: any) => spot.allowed)) {
       const at = this.point(spot);
@@ -328,26 +330,28 @@ export class CommandMap {
       );
     }
     const { active, helicopter, drone, droneReadyAt } = sim.airSupport;
-    this.vehicle(
-      active?.kind === "helicopter" ? active : helicopter,
-      active?.kind === "helicopter"
-        ? "飞行中"
-        : helicopter.readyAt > sim.time
-          ? "整备中"
-          : "可驾驶",
-      "直",
-      friendly,
-    );
-    this.vehicle(
-      active?.kind === "drone" ? active : drone,
-      active?.kind === "drone"
-        ? "飞行中"
-        : droneReadyAt > sim.time
-          ? "整备中"
-          : "可出动",
-      "无",
-      friendly,
-    );
+    if (sim.airSupport.enabled !== false)
+      this.vehicle(
+        active?.kind === "helicopter" ? active : helicopter,
+        active?.kind === "helicopter"
+          ? "飞行中"
+          : helicopter.readyAt > sim.time
+            ? "整备中"
+            : "可驾驶",
+        "直",
+        friendly,
+      );
+    if (sim.airSupport.enabled !== false)
+      this.vehicle(
+        active?.kind === "drone" ? active : drone,
+        active?.kind === "drone"
+          ? "飞行中"
+          : droneReadyAt > sim.time
+            ? "整备中"
+            : "可出动",
+        "无",
+        friendly,
+      );
     if (active?.kind === "suit") this.vehicle(active, "战衣", "衣", friendly);
 
     for (const pt of sim.points) {

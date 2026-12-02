@@ -1,3 +1,4 @@
+import { drawSiegeMap } from "./siege-ui";
 import { landscape } from "./topography";
 import { MAP, getMap } from "./map.js";
 const colors = { blue: "#75c4f7", red: "#fa8075", neutral: "#d8d4ac" };
@@ -50,7 +51,9 @@ export function drawMap(
       (o.d * H) / span,
     );
   }
-  for (const [t, b] of Object.entries(layout.bases)) {
+  if (sim?.siege)
+    drawSiegeMap(ctx, sim.siege, (at) => ({ x: X(at.x), y: Z(at.z) }), small);
+  for (const [t, b] of Object.entries(sim?.siege ? {} : layout.bases)) {
     ctx.fillStyle = colors[t as keyof typeof colors];
     ctx.font = "bold 12px monospace";
     ctx.textAlign = "center";

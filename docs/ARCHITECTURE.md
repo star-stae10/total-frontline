@@ -8,3 +8,11 @@
 - 征服战持续 150 秒后，控制据点较少的一方，其 AI 增援延迟按照据点差和战斗时长增长。胜利仍要求完整占领并守住五点。
 - world.js 与 art 子模块从模拟快照更新场景。静态景物批次渲染，双方士兵复用几何体，事件驱动音效、枪口闪光和命中表现。新局创建新的 Battle，保留单一渲染器和输入监听器。
 - preferences.ts 对本地设置、键位、历史和累计统计使用带版本的存储键。地图和 Tab 面板拦截游戏动作，离开面板时清空瞬时输入。
+
+
+## 水晶攻防战模块
+
+- `src/logic/siege-layout.js` 统一验证 `options.siege`。地图各自提供蓝红基地位置、不同路线数时的路径组合、塔和水晶基础属性。塔位根据路径里程选点，再避让静态建筑。
+- `Battle.siege` 仅在 `mode: "siege"` 时存在。 `src/logic/siege.js` 持有 `lanes`、`structures`、`crystals`、波次倒计时、兵力和战线统计，按战斗时钟补充波次士兵。AI 共用原有步兵实体、寻路和武器，目标由兵线任务和索敌决定。阵亡的波次成员短暂保留后移除，同时回收指挥官登记。总部重生保留给玩家。
+- `combat.js`、`spatial.js` 和 `air.js` 将存活建筑接入弹道、爆炸及移动碰撞，建筑结算由 Siege 统一处理。建筑事件包含 `tower-destroyed`、`crystal-exposed`、`crystal-hit`、`crystal-destroyed` 与 `super-unlocked`。 `siege-growth.js` 读取战斗事件，发放局内资源与单局效果。
+- `src/art/siege.js` 根据建筑状态渲染炮塔、屏障、残骸、晶体碎片等。 `src/siege-ui.ts` 提供 HUD、战绩和共享地图覆盖层。 `main.ts` 在胜负锁定后继续驱动短暂的破碎镜头，再显示结算。

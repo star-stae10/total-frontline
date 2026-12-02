@@ -16,6 +16,7 @@ export function beginSuit(battle, station = null) {
   const p = battle.player;
   const state = battle.suit;
   if (
+    (battle.siege && !battle.options.siege.suit) ||
     !p.isPlayer ||
     p.hp <= 0 ||
     !p.grounded ||
@@ -38,7 +39,10 @@ export function beginSuit(battle, station = null) {
       ? battle.points.find((point) => point.id === station.pointId)
       : null;
   const fromStation =
-    point?.owner === p.team &&
+    (point?.owner === p.team ||
+      (battle.siege &&
+        station?.team === p.team &&
+        battle.facilities.includes(station))) &&
     distanceSquared(p, station) <= SUIT.stationRange ** 2 &&
     Math.abs(station.y - p.y) < 2.8;
   if (p.kills < SUIT.kills && !fromStation) {

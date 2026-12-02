@@ -34,7 +34,12 @@ function spatialData() {
       }
     }
   }
-  lastData = { obstacleGrid, fields: new Map(), walkable: new Map() };
+  lastData = {
+    obstacleGrid,
+    fields: new Map(),
+    siegeFields: new Map(),
+    walkable: new Map(),
+  };
   cache.set(MAP, lastData);
   return lastData;
 }
@@ -105,11 +110,26 @@ export function groundUnder(x, z, oldY, radius = 0.43) {
   return ground;
 }
 
+export function structureCollision(battle, x, y, z, radius) {
+  return (
+    battle.siege?.structures.some(
+      (site) =>
+        site.hp > 0 &&
+        y < site.y + site.height &&
+        distanceSquared(site, { x, z }) < (site.radius + radius) ** 2,
+    ) ?? false
+  );
+}
+
 export function moveBody(battle, body, dx, dz, radius = 0.43, vehicle = false) {
   let moved = false;
   const y = vehicle ? heightAt(body.x, body.z) : body.y;
   const test = (x, z) => {
-    if (!passable(x, z, radius, Math.max(y, heightAt(x, z)), vehicle))
+    const floor = Math.max(y, heightAt(x, z));
+    if (
+      !passable(x, z, radius, floor, vehicle) ||
+      structureCollision(battle, x, floor, z, radius)
+    )
       return false;
     for (const tank of battle.tanks) {
       if (tank === body || tank.hp <= 0) continue;
@@ -158,6 +178,31 @@ const segmentBounds = (item, radius, yLow, yHigh) => ({
   y: [yLow, yHigh],
   z: [item.z - radius, item.z + radius],
 });
+
+export function structureHit(origin, direction, site, limit) {
+  if (site.hp <= 0) return Infinity;
+  const dx = origin.x - site.x;
+  const dz = origin.z - site.z;
+  const a = direction.x ** 2 + direction.z ** 2;
+  const b = dx * direction.x + dz * direction.z;
+  const c = dx ** 2 + dz ** 2 - site.radius ** 2;
+  const discriminant = b ** 2 - a * c;
+  if (discriminant < 0 || (a < 1e-8 && c > 0)) return Infinity;
+  const root = Math.sqrt(discriminant);
+  const near = a < 1e-8 ? 0 : (-b - root) / a;
+  const far = a < 1e-8 ? limit : (-b + root) / a;
+  if (Math.abs(direction.y) < 1e-8) {
+    return origin.y >= site.y &&
+      origin.y <= site.y + site.height &&
+      Math.max(0, near) <= Math.min(limit, far)
+      ? Math.max(0, near)
+      : Infinity;
+  }
+  const low = (site.y - origin.y) / direction.y;
+  const high = (site.y + site.height - origin.y) / direction.y;
+  const entry = Math.max(0, near, Math.min(low, high));
+  return entry <= Math.min(limit, far, Math.max(low, high)) ? entry : Infinity;
+}
 
 export function soldierHit(origin, direction, soldier, limit) {
   const height = soldier.crouch ? 1.18 : 1.8;
@@ -307,8 +352,9 @@ function neighbors(cell, visit) {
   }
 }
 
-function routeField(goal, vehicle) {
-  const { fields } = spatialData();
+function routeField(goal, vehicle, siegeFormation) {
+  const data = spatialData();
+  const fields = siegeFormation ? data.siegeFields : data.fields;
   const gx = toGrid(goal.x);
   const gz = toGrid(goal.z);
   const key = `${gx}/${gz}/${vehicle}`;
@@ -351,16 +397,18 @@ function routeField(goal, vehicle) {
       queue[back++] = next;
     });
   }
-  if (fields.size > 28) fields.delete(fields.keys().next().value);
+  // Siege holds multiple fixed roads and formation positions at once.
+  if (fields.size >= (siegeFormation ? 144 : 29))
+    fields.delete(fields.keys().next().value);
   fields.set(key, cost);
   return cost;
 }
 
-export function waypoint(body, goal, vehicle = false) {
+export function waypoint(body, goal, vehicle = false, siegeFormation = false) {
   const distance = distanceSquared(body, goal);
   if (distance < 65 ** 2 && clearMove(body.x, body.z, goal.x, goal.z, vehicle))
     return goal;
-  const field = routeField(goal, vehicle);
+  const field = routeField(goal, vehicle, siegeFormation);
   const x = toGrid(body.x);
   const z = toGrid(body.z);
   let bestCost = Infinity;

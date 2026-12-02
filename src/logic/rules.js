@@ -7,7 +7,7 @@ import {
   magazine,
   teamSign,
 } from "./config.js";
-import { MAP, heightAt, passable } from "./spatial.js";
+import { MAP, heightAt, passable, structureCollision } from "./spatial.js";
 
 export function makePoints(owners) {
   return MAP.points.map((point, index) => {
@@ -60,7 +60,11 @@ export function openPosition(
     const x = location.x + Math.cos(angle) * r;
     const z = location.z + Math.sin(angle) * r;
     const y = heightAt(x, z);
-    if (!passable(x, z, radius, y, vehicle)) continue;
+    if (
+      !passable(x, z, radius, y, vehicle) ||
+      structureCollision(battle, x, y, z, radius)
+    )
+      continue;
     const position = { x, y, z };
     const soldiersClear = !battle.soldiers.some(
       (soldier) =>
@@ -241,7 +245,7 @@ export function updateResult(battle, dt) {
   }
 }
 
-function finish(battle, winner) {
+export function finish(battle, winner) {
   battle.winner = winner;
   battle.emit("end", battle.player, {
     team: winner,

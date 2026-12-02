@@ -48,6 +48,30 @@ export class Sound {
     }
   }
 
+  crystalBreak() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running" || this.gain < 0.008) return;
+    this.play("explosion", 0.92);
+    for (const [index, pitch] of [988, 740, 523, 247].entries()) {
+      const at = ctx.currentTime + index * 0.105;
+      const tone = ctx.createOscillator();
+      const envelope = ctx.createGain();
+      tone.type = "triangle";
+      tone.frequency.setValueAtTime(pitch, at);
+      tone.frequency.exponentialRampToValueAtTime(pitch * 0.52, at + 0.57);
+      envelope.gain.setValueAtTime(0.001, at);
+      envelope.gain.exponentialRampToValueAtTime(this.gain * 0.21, at + 0.025);
+      envelope.gain.exponentialRampToValueAtTime(0.001, at + 0.57);
+      tone.connect(envelope).connect(ctx.destination);
+      tone.onended = () => {
+        tone.disconnect();
+        envelope.disconnect();
+      };
+      tone.start(at);
+      tone.stop(at + 0.57);
+    }
+  }
+
   play(type: string, level = 1, weapon = "rifle") {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== "running" || this.gain * level < 0.008) return;

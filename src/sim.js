@@ -58,6 +58,9 @@ import {
   SUIT,
 } from "./logic/suit.js";
 import { Commander } from "./logic/commander.js";
+import { Siege } from "./logic/siege.js";
+import { siegeOptions } from "./logic/siege-layout.js";
+import { SiegeGrowth } from "./logic/siege-growth.js";
 import { getMap, selectMap } from "./map.js";
 import { suitPaintId } from "./suit-paint.js";
 
@@ -81,6 +84,7 @@ const teamName = (team) => (team === "blue" ? "蓝军" : "红军");
 
 function optionsFor(options) {
   const team = options.team === "red" ? "red" : "blue";
+  const siege = options.mode === "siege" ? siegeOptions(options.siege) : null;
   return {
     ...options,
     map: getMap(options.map).id,
@@ -88,7 +92,8 @@ function optionsFor(options) {
     team,
     blue: Math.floor(number(options.blue, 30, team === "blue" ? 1 : 0, 150)),
     red: Math.floor(number(options.red, 30, team === "red" ? 1 : 0, 150)),
-    mode: options.mode === "conquest" ? "conquest" : "timed",
+    mode: siege ? "siege" : options.mode === "conquest" ? "conquest" : "timed",
+    siege,
     duration: number(options.duration, 600, STEP, 86400),
     difficulty: ["easy", "normal", "hard"].includes(options.difficulty)
       ? options.difficulty
@@ -97,7 +102,7 @@ function optionsFor(options) {
     hold: number(options.hold, 15, 0, 300),
     overtime:
       options.overtime === true ? 60 : number(options.overtime, 0, 0, 300),
-    tanks: options.tanks !== false,
+    tanks: siege?.vehicles ?? options.tanks !== false,
     mortar: options.mortar === true,
     friendlyFire: options.friendlyFire === true,
     commanderPause: options.commanderPause === true,
@@ -180,7 +185,10 @@ export class Battle {
     this.drops = [];
     this.grenades = [];
     this.shells = [];
-    this.points = makePoints(this.options.owners);
+    this.siege = this.options.siege ? new Siege(this) : null;
+    this.growth =
+      this.siege && this.options.siege.growth ? new SiegeGrowth(this) : null;
+    this.points = this.siege ? [] : makePoints(this.options.owners);
     this.counts = { blue: 0, red: 0 };
     this.teamStats = Object.fromEntries(
       TEAMS.map((team) => [
@@ -194,6 +202,8 @@ export class Battle {
     this.tanks = createTanks(this);
     this.facilities = this.createFacilities();
     this.airSupport = createAirSupport(this, this.options.team);
+    this.airSupport.enabled = this.options.siege?.vehicles ?? true;
+    this.siegeSoldierIndex = 0;
     this.player = new Soldier(
       this.options.team,
       0,
@@ -215,7 +225,7 @@ export class Battle {
       );
     }
 
-    for (const team of TEAMS) {
+    for (const team of this.siege ? [] : TEAMS) {
       const first = team === this.options.team ? 1 : 0;
       const posts = this.points.filter((point) => point.owner === team);
       for (let index = first; index < this.options[team]; index++) {
@@ -239,7 +249,8 @@ export class Battle {
     for (const soldier of this.soldiers)
       this.soldierById.set(soldier.id, soldier);
     this.commander = new Commander(this);
-    updateObjectives(this, 0);
+    if (this.siege) this.siege.spawnWave();
+    else updateObjectives(this, 0);
     this.updateInteraction();
   }
 
@@ -248,6 +259,10 @@ export class Battle {
   }
 
   get remaining() {
+    if (this.siege) {
+      const limit = this.options.siege.timeLimit;
+      return limit ? Math.max(0, limit - this.time) : Infinity;
+    }
     const seconds =
       (this.overtime ? this.overtimeEndsAt : this.options.duration) - this.time;
     return seconds > 1e-8 ? seconds : 0;
@@ -255,6 +270,10 @@ export class Battle {
 
   get playerRespawnIn() {
     return Math.max(0, this.player.respawnAt - this.time);
+  }
+
+  makeSiegeSoldier(team, weapon) {
+    return new Soldier(team, ++this.siegeSoldierIndex, false, weapon);
   }
 
   nextId() {
@@ -363,6 +382,23 @@ export class Battle {
           team,
           driverId: null,
         });
+      if (!this.siege) continue;
+      const side = team === "blue" ? 1 : -1;
+      const hqRoles = [["mounted", side * 25, 12]];
+      if (this.options.mortar) hqRoles.push(["mortar", side * 16, -21]);
+      if (this.options.siege.suit) hqRoles.push(["suit-station", -side * 8, 9]);
+      for (const [kind, dx, dz] of hqRoles) {
+        const site = openPosition(this, { x: x + dx, z: z + dz });
+        if (site)
+          facilities.push({
+            ...site,
+            id: `hq-${team}-${kind}`,
+            kind,
+            team,
+            driverId: null,
+            slot: kind === "suit-station" ? null : magazine(kind),
+          });
+      }
     }
     return facilities;
   }
@@ -451,7 +487,10 @@ export class Battle {
         kind: "leave-mount",
         label: `E 离开${WEAPONS[soldier.weapon].name}`,
       };
-    const air = airInteraction(this, soldier);
+    const air =
+      this.airSupport.enabled || this.airSupport.active
+        ? airInteraction(this, soldier)
+        : null;
     if (air) return air;
     const tank = this.tanks.find(
       (item) =>
@@ -531,7 +570,7 @@ export class Battle {
     const { kind, item } = option;
     if (kind === "suit-station") beginSuit(this, item);
     if (kind === "leave-suit") endSuit(this);
-    if (kind === "enter-air") enterAir(this, item);
+    if (kind === "enter-air" && this.airSupport.enabled) enterAir(this, item);
     if (kind === "leave-air") leaveAir(this);
     if (kind === "tank") enterTank(this, soldier, item);
     if (kind === "leave-tank") this.leaveTank(soldier);
@@ -589,15 +628,17 @@ export class Battle {
     this.tick++;
     this.time = this.tick * STEP;
     updateTanks(this, STEP);
-    if (this.objectiveChanged || this.nextOrdersAt <= this.time) {
+    if (this.siege) this.siege.update();
+    else if (this.objectiveChanged || this.nextOrdersAt <= this.time) {
       distributeOrders(this);
       this.objectiveChanged = false;
       this.nextOrdersAt = this.time + 5.8;
     }
     this.commander.update();
     for (const soldier of this.soldiers) {
+      if (this.winner) break;
       if (soldier.hp <= 0) {
-        if (!soldier.isPlayer && soldier.respawnAt <= this.time)
+        if (!this.siege && !soldier.isPlayer && soldier.respawnAt <= this.time)
           chooseReinforcement(this, soldier);
         continue;
       }
@@ -606,11 +647,15 @@ export class Battle {
       else updateAI(this, soldier, STEP);
     }
     updateProjectiles(this, STEP);
+    this.growth?.update();
     if (this.tick % 30 === 0)
       this.drops = this.drops.filter((drop) => drop.expiresAt > this.time);
-    updateObjectives(this, STEP);
     this.updateInteraction();
-    updateResult(this, STEP);
+    if (this.siege) this.siege.updateResult();
+    else {
+      updateObjectives(this, STEP);
+      updateResult(this, STEP);
+    }
     if (this.winner) this.commander.end();
   }
 
@@ -686,7 +731,8 @@ export class Battle {
     const speed =
       (soldier.crouch ? 3.1 : input.sprint && !soldier.ads ? 8.35 : 5.65) *
       (soldier.ads ? 0.72 : 1) *
-      WEAPONS[soldier.weapon].mobility;
+      WEAPONS[soldier.weapon].mobility *
+      (this.growth?.speed ?? 1);
     const oldY = soldier.y;
     if (actions.jump && soldier.grounded && !soldier.crouch) {
       soldier.velocityY = 5.5;

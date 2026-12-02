@@ -1,6 +1,6 @@
 # 全面战线 · Total Frontline
 
-本地单人 Three.js 据点争夺游戏。玩家加入红军或蓝军，在约 1 平方公里的边境或城市战场与自主行动的士兵并肩作战。浏览器需支持 WebGL2。电脑支持键鼠，手机和平板支持触屏。
+本地单人 Three.js 战场游戏，包含据点争夺与水晶攻防战。玩家加入红军或蓝军，在约 1 平方公里的边境或城市战场与自主行动的士兵并肩作战。浏览器需支持 WebGL2。电脑支持键鼠，手机和平板支持触屏。
 
 ## 启动
 
@@ -42,6 +42,16 @@ npm run dev
 
 设置中可调整键位、灵敏度、FOV、音量、画质、阴影、视距及渲染比例。切换标签页或失去鼠标锁定会暂停。基本设置、最近配置、结算和累计统计保存在当前浏览器和本地地址对应的 localStorage 中。
 
+## 水晶攻防战
+
+从主菜单点「水晶攻防战」，或在「自定义战役」的模式列表中选择。边境和城市都可玩，支持红军与蓝军。
+
+默认三条路线，双方每路三座防御塔。基地每 20 秒向各路派出五名士兵，优先跟随兵线推进。防御塔优先攻击敌方 AI 士兵，摧毁后整局不会重建。攻破敌方任意一路会解除其水晶屏障，摧毁水晶即获胜。战场地图（M）显示所有路线、塔的损毁状态和水晶屏障。
+
+- 战前可调整 1–4 条路线、每方每路 1–5 座塔、生命与伤害倍率、波次与存活上限。可关闭载具、战衣、超级士兵、成长或水晶屏障。默认不限时，可自行设置上限。
+- 启用成长时，击杀、击毁载具、拆塔与建筑贡献能赚取资源。资源达到门槛后，按 **U** 或点 HUD 的「选择强化」，从随机三项中选择一项。
+- 阵亡后从本方总部重生。补给箱、可用载具与变身器仍由现有的交互键操作。按 **K** 可在指挥官地图查看兵线、选择小队并下达机动命令。
+
 ## 构建与测试
 
 本项目使用 Node.js 24、npm、Vite、Three.js、TypeScript、ES modules、Node Test 和 Playwright。严格类型检查覆盖 TypeScript 界面与控制层，模拟与程序化场景使用 JavaScript 模块。
@@ -54,6 +64,8 @@ npm run build:offline
 npm run preview
 npm run lint
 node tests/campaign.mjs
+node tests/siege-campaign.mjs
+node tests/siege-browser.mjs
 ```
 
 本机交互验收由测试子 Agent 在 Codex 内置浏览器打开本地地址。tests/browser.mjs 保留给独立测试环境，可通过 npm run test:browser 使用 Playwright 自己安装的 Chromium，脚本不指定系统浏览器。构建输出在 dist。正式构建可从任意普通静态 HTTP 服务运行。关于已测范围及已知限制，请查阅 docs/PERFORMANCE.md、docs/KNOWN_ISSUES.md 和 docs/HANDOFF.md。

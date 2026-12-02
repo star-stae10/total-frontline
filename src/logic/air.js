@@ -1,6 +1,12 @@
 import { clamp, distanceSquared } from "./config.js";
 import { openPosition } from "./rules.js";
-import { groundRay, groundUnder, MAP } from "./spatial.js";
+import {
+  groundRay,
+  groundUnder,
+  MAP,
+  structureCollision,
+  structureHit,
+} from "./spatial.js";
 
 const aircraftHealth = { helicopter: 240, drone: 45 };
 const edge = MAP.size / 2 - 6;
@@ -171,7 +177,12 @@ function fireAir(battle, craft) {
     z: -Math.cos(craft.yaw) * Math.cos(pitch),
   };
   const range = drone ? 700 : 280;
-  const distance = groundRay(craft, direction, range);
+  let distance = groundRay(craft, direction, range);
+  for (const structure of battle.siege?.structures ?? [])
+    distance = Math.min(
+      distance,
+      structureHit(craft, direction, structure, distance),
+    );
   const x = craft.x + direction.x * distance;
   const z = craft.z + direction.z * distance;
   if (distance >= range || Math.abs(x) > edge || Math.abs(z) > edge) return;
@@ -223,17 +234,29 @@ export function flyAir(battle, controls, input, actions, aim, dt) {
   const length = Math.max(1, Math.hypot(controls.moveX, controls.moveZ));
   craft.yaw = aim.yaw;
   craft.pitch = aim.pitch;
-  craft.x = clamp(
+  const nextX = clamp(
     craft.x + (controls.moveX * speed * dt) / length,
     -edge,
     edge,
   );
-  craft.z = clamp(
+  const nextZ = clamp(
     craft.z + (controls.moveZ * speed * dt) / length,
     -edge,
     edge,
   );
-  const floor = groundUnder(craft.x, craft.z, Infinity, drone ? 0.5 : 2);
+  const radius = drone ? 0.5 : 2;
+  if (!structureCollision(battle, nextX, craft.y - radius, craft.z, radius))
+    craft.x = nextX;
+  if (!structureCollision(battle, craft.x, craft.y - radius, nextZ, radius))
+    craft.z = nextZ;
+  let floor = groundUnder(craft.x, craft.z, Infinity, radius);
+  for (const site of battle.siege?.structures ?? []) {
+    if (
+      site.hp > 0 &&
+      distanceSquared(site, craft) < (site.radius + radius) ** 2
+    )
+      floor = Math.max(floor, site.y + site.height);
+  }
   craft.y = clamp(
     craft.y +
       (Number(Boolean(input.ascend || actions.jump)) -

@@ -1,10 +1,12 @@
 import "./style.css";
 import "./briefing-scene.css";
 import "./commander.css";
+import "./siege.css";
 import { CommanderUI } from "./commander";
 import { View } from "./world.js";
 import { Battle, WEAPONS } from "./sim.js";
 import { getMap, heightAt, selectMap } from "./map.js";
+import { aimYaw } from "./logic/config.js";
 import { SUIT } from "./logic/suit.js";
 import { suitPaintId } from "./suit-paint.js";
 import { Controls } from "./controls";
@@ -19,6 +21,7 @@ import {
   prefDefaults,
   read,
   save,
+  siegeDefaults,
   teamName,
   weapons,
 } from "./preferences";
@@ -28,15 +31,22 @@ const root = el("interface"),
   sound = new Sound();
 let options = { ...defaults, ...read("setup", defaults) },
   prefs = { ...prefDefaults, ...read("settings", prefDefaults) };
+options.siege = { ...siegeDefaults, ...options.siege };
 const savedKeys = prefs.keys;
 prefs.keys = { ...prefDefaults.keys, ...savedKeys };
-if (!Object.hasOwn(savedKeys, "commander")) {
-  const used = new Set(Object.values(savedKeys));
-  prefs.keys.commander =
-    [prefs.keys.commander, "KeyJ", "KeyL", "KeyI", "KeyU", "F8"].find(
+for (const action of ["commander", "growth"] as const) {
+  if (Object.hasOwn(savedKeys, action)) continue;
+  const used = new Set(
+    Object.entries(prefs.keys)
+      .filter(([key]) => key !== action)
+      .map(([, code]) => code),
+  );
+  prefs.keys[action] =
+    [prefs.keys[action], "KeyJ", "KeyL", "KeyI", "KeyH", "KeyN", "F8"].find(
       (key) => !used.has(key),
-    ) ?? prefs.keys.commander;
+    ) ?? prefs.keys[action];
 }
+
 let sim: any = null,
   view: any,
   screen = "home",
@@ -72,6 +82,7 @@ let overviewIntel: CommanderUI["map"]["intel"] | undefined;
 let overview = { x: 0, z: 0, height: 1050 };
 let lastOverviewFrame = 0;
 let overviewBlend = 0;
+let siegeEndsAt = 0;
 
 const openingDuration = 12000;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -133,7 +144,10 @@ function show(s: string) {
       drawMap(el("overview") as HTMLCanvasElement, null);
       break;
     case "setup":
-      root.innerHTML = menu.setup(options);
+    case "setup-siege":
+      root.innerHTML = menu.setup(
+        s === "setup-siege" ? { ...options, mode: "siege" } : options,
+      );
       break;
     case "settings":
       draft = { ...prefs.keys };
@@ -149,7 +163,11 @@ function show(s: string) {
       root.innerHTML = menu.history(read("history", []), read("totals", {}));
       break;
     case "opening":
-      root.innerHTML = menu.openingBriefing(sim.options.map, sim.player.team);
+      root.innerHTML = menu.openingBriefing(
+        sim.options.map,
+        sim.player.team,
+        Boolean(sim.siege),
+      );
       break;
     case "commander":
       commander = new CommanderUI(
@@ -160,11 +178,19 @@ function show(s: string) {
       );
       break;
     case "battle":
-      root.innerHTML = hud(keyLabel(prefs.keys.commander));
+      root.innerHTML = hud(
+        keyLabel(prefs.keys.commander),
+        Boolean(sim.siege),
+        sim.growth ? keyLabel(prefs.keys.growth) : "",
+      );
       lastHud = -1;
       break;
     case "briefing":
-      root.innerHTML = menu.briefing(sim.options.map, sim.player.team);
+      root.innerHTML = menu.briefing(
+        sim.options.map,
+        sim.player.team,
+        Boolean(sim.siege),
+      );
       break;
     case "pause":
       root.innerHTML = menu.panel(
@@ -211,8 +237,38 @@ function show(s: string) {
         "resume",
       );
       break;
+    case "siege-upgrade":
+      root.innerHTML = menu.siegeUpgrade(sim.growth);
+      break;
+    case "siege-ending":
+      root.innerHTML = `<div class="siege-ending" role="status">${teamName(sim.winner === "blue" ? "red" : "blue")}水晶已粉碎</div>`;
+      break;
     case "result": {
       const p = sim.player;
+      const resultText = sim.siege
+        ? sim.winner === "draw"
+          ? "双方水晶生命比例与剩余防御塔数相同"
+          : sim.siege.resultReason === "crystal"
+            ? teamName(sim.winner) + "摧毁了敌方基地水晶"
+            : teamName(sim.winner) +
+              (sim.siege.resultReason === "towers"
+                ? "以剩余防御塔数取胜"
+                : "以水晶剩余生命比例取胜")
+        : sim.winner === "draw"
+          ? "双方控制相同数量的据点"
+          : teamName(sim.winner) + "赢得" + sim.layout.name;
+      const personal = sim.siege
+        ? [
+            ["kills", "击杀"],
+            ["deaths", "阵亡"],
+            ["assists", "助攻"],
+          ]
+        : [
+            ["kills", "击杀"],
+            ["deaths", "阵亡"],
+            ["assists", "助攻"],
+            ["captures", "参与占领"],
+          ];
       root.innerHTML = menu.panel(
         "AFTER ACTION REPORT",
         sim.winner === "draw"
@@ -220,7 +276,7 @@ function show(s: string) {
           : sim.winner === p.team
             ? "战役胜利"
             : "战役失利",
-        `<p>${sim.winner === "draw" ? "双方控制相同数量的据点" : teamName(sim.winner) + "赢得" + sim.layout.name}　/　用时 ${clock(sim.elapsed)}</p><div class="flags">${flags(sim)}</div><h3>个人战绩</h3><div class="resultgrid">${["kills", "deaths", "assists", "captures"].map((k, i) => `<b>${p[k] || 0}<small>${["击杀", "阵亡", "助攻", "参与占领"][i]}</small></b>`).join("")}</div><h3>阵营战报</h3>${scoreboard(sim)}<div class="actions">${menu.button("deploy", "再次部署 →", "primary")}${menu.button("setup", "调整战役", "secondary")}</div>`,
+        `<p>${resultText}　/　用时 ${clock(sim.elapsed)}${sim.siege ? `　/　第 ${sim.siege.wave} 波` : ""}</p><div class="flags">${sim.siege ? "" : flags(sim)}</div><h3>个人战绩</h3><div class="resultgrid">${personal.map(([key, label]) => `<b>${p[key] || 0}<small>${label}</small></b>`).join("")}${sim.growth ? `<b>${sim.growth.level}<small>已选强化</small></b>` : ""}</div><h3>阵营战报</h3>${scoreboard(sim)}<div class="actions">${menu.button("deploy", "再次部署 →", "primary")}${menu.button("setup", "调整战役", "secondary")}</div>`,
       );
       break;
     }
@@ -248,6 +304,7 @@ function start() {
     notify("WebGL2 渲染器未就绪，请启用浏览器硬件加速后刷新。");
     return;
   }
+  siegeEndsAt = 0;
   const owners = Object.fromEntries(
     options.owners.map((v, i) => [
       String.fromCharCode(65 + i),
@@ -313,6 +370,7 @@ function finish() {
     row = {
       date: new Date().toLocaleString("zh-CN"),
       team: p.team,
+      mode: sim.options.mode,
       winner: sim.winner,
       time: sim.elapsed,
       kills: p.kills,
@@ -333,12 +391,27 @@ function finish() {
   save("totals", totals);
   show("result");
 }
+function openGrowth() {
+  if (
+    screen !== "battle" ||
+    !sim?.growth?.offer.length ||
+    sim.winner ||
+    sim.player.hp <= 0
+  )
+    return;
+  sim.setPaused(true);
+  show("siege-upgrade");
+}
 function command(key: string, down: boolean) {
   if (key === "lockFailed") {
     notify("点击战场以启用鼠标视角。");
     return;
   }
   if (screen !== "battle") return;
+  if (key === "growth" && down) {
+    openGrowth();
+    return;
+  }
   if (key === "commander" && down) {
     enterCommander();
     return;
@@ -431,6 +504,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.code === "Escape") {
     if (screen === "briefing") show("pause");
+    else if (screen === "siege-upgrade") resume();
     else pause();
   }
 });
@@ -444,6 +518,14 @@ root.addEventListener("click", (e) => {
   }
   const action = b.dataset.act;
   if (!action) return;
+  if (action === "growth") return openGrowth();
+  if (action.startsWith("upgrade-")) {
+    if (screen === "siege-upgrade" && sim.growth?.choose(action.slice(8))) {
+      sound.play("capture", 0.7);
+      resume();
+    }
+    return;
+  }
   if (action.startsWith("equip-")) {
     sim.setPaused(false);
     if (sim.equipAtSupply(action.slice(6))) notify("新装备已领取");
@@ -464,12 +546,27 @@ root.addEventListener("click", (e) => {
 root.addEventListener("change", (e) => {
   const field = e.target as HTMLSelectElement;
   const form = field.form;
-  if (form?.id !== "setup" || !["map", "team"].includes(field.name)) return;
+  if (
+    form?.id !== "setup" ||
+    !["map", "team", "mode", "siege.lanes"].includes(field.name)
+  )
+    return;
   const values = new FormData(form);
   const map = String(values.get("map"));
   const team = String(values.get("team"));
+  const siege = values.get("mode") === "siege";
+  for (const pane of form.querySelectorAll<HTMLFieldSetElement>(
+    "#capture-options, #siege-options",
+  )) {
+    pane.disabled = pane.hidden = (pane.id === "siege-options") !== siege;
+  }
+  if (field.name === "siege.lanes") {
+    const limit = form.elements.namedItem("siege.maxAlive") as HTMLInputElement;
+    limit.max = String(Math.floor(120 / Math.max(1, Number(field.value))));
+    if (Number(limit.value) > Number(limit.max)) limit.value = limit.max;
+  }
   form.dataset.team = team;
-  el("setup-briefing").innerHTML = menu.briefingContent(map, team);
+  el("setup-briefing").innerHTML = menu.briefingContent(map, team, siege);
   if (field.name === "map") {
     for (const [i, point] of getMap(map).points.entries()) {
       const label = form.querySelector(`[name="owner${i}"]`)?.parentElement;
@@ -485,24 +582,52 @@ root.addEventListener("submit", (e) => {
     str = (k: string) => String(d.get(k)),
     num = (k: string) => Number(d.get(k));
   if (f.id === "setup") {
+    const siege = str("mode") === "siege";
+    const config = { ...options.siege };
+    if (siege) {
+      for (const field of [
+        "lanes",
+        "towers",
+        "towerHealth",
+        "towerDamage",
+        "crystalHealth",
+        "waveInterval",
+        "waveSize",
+        "maxAlive",
+        "eliteEvery",
+        "timeLimit",
+      ] as const)
+        config[field] = num("siege." + field);
+      for (const field of [
+        "superSoldiers",
+        "vehicles",
+        "suit",
+        "growth",
+        "shield",
+      ] as const)
+        config[field] = d.has("siege." + field);
+    }
     options = {
       ...options,
       map: getMap(str("map")).id,
       suitPaint: suitPaintId(str("suitPaint")),
       team: str("team"),
       mode: str("mode"),
-      duration: num("duration"),
+      siege: config,
+      duration: siege ? options.duration : num("duration"),
       difficulty: str("difficulty"),
       respawn: num("respawn"),
       weapon: str("weapon"),
-      blue: num("blue"),
-      red: num("red"),
+      blue: siege ? options.blue : num("blue"),
+      red: siege ? options.red : num("red"),
       seed: num("seed"),
-      owners: [0, 1, 2, 3, 4].map((i) => str("owner" + i)),
-      overtime: d.has("overtime"),
+      owners: siege
+        ? options.owners
+        : [0, 1, 2, 3, 4].map((i) => str("owner" + i)),
+      overtime: siege ? options.overtime : d.has("overtime"),
       friendlyFire: d.has("friendlyFire"),
       commanderPause: d.has("commanderPause"),
-      tanks: d.has("tanks"),
+      tanks: siege ? options.tanks : d.has("tanks"),
       mortar: d.has("mortar"),
     };
     save("setup", options);
@@ -558,6 +683,11 @@ function effects() {
         "drop",
         "airstrike",
         "suit",
+        "tower-destroyed",
+        "crystal-hit",
+        "crystal-exposed",
+        "crystal-destroyed",
+        "super-unlocked",
       ].includes(ev.type) &&
       ev.text &&
       (ev.type !== "kill" || mine || ev.targetId === p.id || dist < 65)
@@ -572,6 +702,9 @@ function effects() {
       feed.push({ text: ev.text, time: now });
       if (feed.length > 4) feed.shift();
     }
+    if (ev.type === "crystal-destroyed") sound.crystalBreak();
+    if (ev.type === "crystal-exposed" || ev.type === "super-unlocked")
+      sound.play("capture", 0.82);
     if (ev.type === "suit" && ev.phase)
       sound.play(ev.phase === "locked" ? "capture" : "reload", 0.75);
     if (ev.type === "hit" && mine && screen === "battle") {
@@ -625,6 +758,30 @@ function markers() {
     y: heightAt(pt.x, pt.z) + 8,
     label: pt.id,
   }));
+  if (sim.siege) {
+    for (const structure of sim.siege.structures) {
+      if (
+        structure.hp <= 0 ||
+        (structure.kind === "tower" &&
+          Math.hypot(p.x - structure.x, p.z - structure.z) > 170)
+      )
+        continue;
+      items.push({
+        ...structure,
+        y:
+          structure.y +
+          structure.height * (structure.kind === "crystal" ? 1.24 : 1.08),
+        owner: structure.team,
+        label:
+          structure.kind === "crystal"
+            ? teamName(structure.team) + "水晶"
+            : structure.name,
+        detail: structure.shielded
+          ? "屏障保护"
+          : `${Math.ceil((100 * structure.hp) / structure.maxHp)}%`,
+      });
+    }
+  }
   for (const s of sim.soldiers) {
     if (
       s !== p &&
@@ -632,10 +789,17 @@ function markers() {
       s.team === p.team &&
       Math.hypot(p.x - s.x, p.z - s.z) < 55
     )
-      items.push({ ...s, y: s.y + 2.3, label: "▾", owner: p.team });
+      items.push({
+        ...s,
+        y: s.y + 2.3,
+        label: s.siegeRole === "super" ? "✦" : "▾",
+        owner: p.team,
+      });
   }
   const air = sim.airSupport;
-  for (const station of [air.helicopter, air.drone]) {
+  for (const station of air.enabled === false
+    ? []
+    : [air.helicopter, air.drone]) {
     if (
       !station.inUse &&
       (station.readyAt ?? 0) <= sim.time &&
@@ -666,7 +830,7 @@ function markers() {
     .map((v: any) => {
       const pos = view.project(v.x, v.y, v.z);
       if (!pos || pos.visible === false) return "";
-      return `<span class="marker" style="left:${pos.x}px;top:${pos.y}px"><b class="${v.owner || ""}">${v.label}</b>${v.name && v.label !== "▾" ? "<small>" + Math.round(Math.hypot(v.x - p.x, v.z - p.z)) + " m</small>" : ""}</span>`;
+      return `<span class="marker" style="left:${pos.x}px;top:${pos.y}px"><b class="${v.owner || ""}">${esc(v.label)}</b>${v.detail ? "<small>" + esc(v.detail) + "</small>" : v.name && v.label !== "▾" ? "<small>" + Math.round(Math.hypot(v.x - p.x, v.z - p.z)) + " m</small>" : ""}</span>`;
     })
     .join("");
 }
@@ -715,6 +879,11 @@ function frame(now: number) {
       Math.min(1, overviewBlend + (commanding ? delta : -delta)),
     );
   }
+  const ending = screen === "siege-ending";
+  if (ending && now >= siegeEndsAt) {
+    finish();
+    return;
+  }
   const active = screen === "battle" || screen === "dead" || commanding;
   if (active && sim) {
     acc += dt;
@@ -731,7 +900,11 @@ function frame(now: number) {
     }
     effects();
     if (sim.winner) {
-      finish();
+      if (sim.siege?.resultReason === "crystal") {
+        siegeEndsAt = now + (reducedMotion.matches ? 850 : 2200);
+        overviewBlend = 0;
+        show("siege-ending");
+      } else finish();
       return;
     }
     if ((screen === "battle" || commanding) && sim.player.hp <= 0) {
@@ -799,6 +972,28 @@ function frame(now: number) {
     overview: overviewBlend > 0 ? { ...overview, blend: overviewBlend } : null,
     recon: overviewBlend > 0 ? overviewIntel : undefined,
   };
+  if (ending) {
+    const crystal = sim.siege.crystals[sim.winner === "blue" ? "red" : "blue"];
+    const offset = sim.winner === "blue" ? -1 : 1;
+    const dx = offset * 19;
+    const dz = 22;
+    view.update(
+      sim,
+      {
+        menu: false,
+        thirdPerson: false,
+        ending: true,
+        fov: 55,
+        x: crystal.x + dx,
+        y: crystal.y + 13,
+        z: crystal.z + dz,
+        yaw: aimYaw(-dx, -dz),
+        pitch: Math.atan2(crystal.height * 0.53 - 13, Math.hypot(dx, dz)),
+      },
+      dt,
+    );
+    return;
+  }
   if (
     (active || lastHud < 0) &&
     (!commanding || overviewBlend < 1 || now - lastOverviewFrame > 30)
@@ -853,7 +1048,8 @@ function frame(now: number) {
       const suitKey = controls.touch.enabled
         ? "战衣"
         : keyLabel(prefs.keys.suit);
-      if (assembly) suitStatus.textContent = "霁光战衣 · 正在装配";
+      if (sim.siege && !sim.options.siege.suit) suitStatus.textContent = "";
+      else if (assembly) suitStatus.textContent = "霁光战衣 · 正在装配";
       else if (air || t) suitStatus.textContent = "";
       else if (sim.time < sim.suit.readyAt)
         suitStatus.textContent = `战衣冷却 ${Math.ceil(sim.suit.readyAt - sim.time)} 秒`;

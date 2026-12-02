@@ -1,3 +1,4 @@
+import { siegeHud } from "./siege-ui";
 import { CommandMap, commandColors, type Position } from "./command-map";
 import {
   clock,
@@ -52,6 +53,7 @@ export class CommanderUI {
   private refreshAfter = 0;
   private status: HTMLElement;
   private roster: HTMLElement;
+  private rosterSignature: string | null = null;
   private detail: HTMLElement;
   private multi = false;
   private draft: Command | null = null;
@@ -81,6 +83,14 @@ export class CommanderUI {
     private tone: (success: boolean) => void,
   ) {
     this.lastEvent = sim.eventId;
+    const focusPoints = sim.siege
+      ? sim.siege.lanes.map((lane: any) => ({
+          ...lane.nodes[Math.floor(lane.nodes.length / 2)],
+          id: lane.id,
+          name: lane.name,
+          label: lane.name,
+        }))
+      : sim.points.map((pt: any) => ({ ...pt, label: pt.id }));
     root.innerHTML = `<main class="command-screen">
       <header class="command-header">
         <h2>战场指挥官</h2>
@@ -103,7 +113,7 @@ export class CommanderUI {
         }
         <canvas tabindex="0" class="command-map" aria-label="实时战术地图"></canvas>
         <div class="command-map-tools">
-          ${sim.points.map((pt: any) => `<button data-focus="${esc(pt.id)}" title="${esc(pt.name)}">${esc(pt.id)}</button>`).join("")}
+          ${focusPoints.map((pt: any) => `<button data-focus="${esc(pt.id)}" title="${esc(pt.name)}">${esc(pt.label)}</button>`).join("")}
           <button data-focus="all">全图</button>
           <button data-zoom="1" aria-label="放大地图">＋</button>
           <button data-zoom="-1" aria-label="缩小地图">－</button>
@@ -115,6 +125,7 @@ export class CommanderUI {
         <div class="command-actions">${(
           Object.entries(commandNames) as [Command, string][]
         )
+          .filter(([id]) => !sim.siege || !usesPoint(id))
           .map(
             ([id, name]) =>
               `<button data-order="${id}" aria-pressed="false"><span aria-hidden="true">${commandIcons[id]}</span> ${name}</button>`,
@@ -143,13 +154,7 @@ export class CommanderUI {
       this.refreshActions();
     });
     this.map = new CommandMap(root.querySelector(".command-map")!, sim);
-    this.roster.innerHTML =
-      this.squads
-        .map(
-          (squad) =>
-            `<button data-squad="${esc(squad.id)}" aria-pressed="false"><b>${esc(squad.name)}</b><span></span><small></small></button>`,
-        )
-        .join("") || '<p class="command-hint">本局没有己方 AI 士兵。</p>';
+    this.refreshSquads();
     this.map.onPick = (location, at, additive) => {
       const squad = sim.commander.nearestSquad(location, 16 / this.map.scale);
       if (this.draft === "move" || this.draft === "rally") {
@@ -247,7 +252,7 @@ export class CommanderUI {
           button.setAttribute("aria-pressed", String(this.map.boxMode));
         }
         if (button.dataset.focus) {
-          const point = sim.points.find(
+          const point = focusPoints.find(
             (pt: any) => pt.id === button.dataset.focus,
           );
           this.map.focus(point);
@@ -437,7 +442,32 @@ export class CommanderUI {
   private refreshSquads() {
     const selected = this.map.selected;
     const list: string[] = [];
-    for (const squad of this.squads) {
+    const squads = this.squads;
+    const signature = squads.map((squad) => squad.id).join(",");
+    if (this.rosterSignature !== signature) {
+      this.rosterSignature = signature;
+      const ids = new Set(squads.map((squad) => squad.id));
+      for (const id of selected) if (!ids.has(id)) selected.delete(id);
+      if (!selected.size) {
+        this.draft = null;
+        this.target = null;
+      } else if (
+        this.draft === "support" &&
+        typeof this.target === "string" &&
+        !ids.has(this.target)
+      ) {
+        this.target = null;
+      }
+      this.roster.innerHTML =
+        squads
+          .map(
+            (squad) =>
+              `<button data-squad="${esc(squad.id)}" aria-pressed="false"><b>${esc(squad.name)}</b><span></span><small></small></button>`,
+          )
+          .join("") ||
+        `<p class="command-hint">${this.sim.siege ? "等待基地出兵。" : "本局没有己方 AI 士兵。"}</p>`;
+    }
+    for (const squad of squads) {
       const at = squadPosition(squad);
       const leader = squad.members.find((member: any) => member.hp > 0);
       const squadOrder = (leader as any)?.order;
@@ -446,9 +476,11 @@ export class CommanderUI {
         ? `${commandNames[order.kind as Command]}${order.target?.name ? " " + order.target.name : ""} · ${order.stage && order.status === "executing" ? order.stage : commandStates[order.status as OrderState]}`
         : !leader
           ? "等待增援"
-          : squadOrder
-            ? `自主 · ${autoRoles[squadOrder.role]} ${squadOrder.point.name}`
-            : "自主机动";
+          : leader.siegeLane
+            ? `推进 · ${leader.siegeLane.name}`
+            : squadOrder
+              ? `自主 · ${autoRoles[squadOrder.role]} ${squadOrder.point.name}`
+              : "自主机动";
       const item = this.roster.querySelector<HTMLButtonElement>(
         `[data-squad="${squad.id}"]`,
       )!;
@@ -493,6 +525,12 @@ export class CommanderUI {
           : event.text,
         event.status !== "failed",
       );
+    }
+    if (s.siege) {
+      this.status.innerHTML =
+        siegeHud(s) +
+        `<span>${s.paused ? "战斗暂停" : "实时"} · 生命 ${Math.ceil(s.player.hp)}</span>`;
+      return;
     }
     const time =
       s.options.mode === "timed"

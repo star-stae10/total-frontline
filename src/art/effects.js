@@ -9,6 +9,10 @@ const DUST = new THREE.Color(0x8d806c);
 const SMOKE = new THREE.Color(0x56534b);
 const RED = new THREE.Color(0xffa476);
 const BLUE = new THREE.Color(0xf4e4a7);
+const TOWER_TRACE = {
+  blue: new THREE.Color(0x78d5ff),
+  red: new THREE.Color(0xff7259),
+};
 const PULSE = new THREE.Color(0x86ffda);
 
 function meshPool(scene, material) {
@@ -114,30 +118,37 @@ export class Effects {
     const dy = (toY - y) / length;
     const dz = (toZ - z) / length;
     const shell = ["tank", "mortar", "rocket", "airstrike"].includes(weapon);
+    const tower = weapon === "siege-tower";
+    const barrel = tower ? Math.min(3.1, length * 0.7) : 0;
+    const color = tower
+      ? TOWER_TRACE[event.team]
+      : event.team === "red"
+        ? RED
+        : BLUE;
     if (!shell) {
       if (this.history.length >= CAPACITY) this.history.shift();
       this.history.push({
-        x,
-        y: y - 0.085,
-        z,
+        x: x + dx * barrel,
+        y: y - 0.085 + dy * barrel,
+        z: z + dz * barrel,
         dx,
         dy,
         dz,
-        length,
+        length: length - barrel,
         age: 0,
         own,
-        color: event.team === "red" ? RED : BLUE,
+        color,
       });
     }
     if (!own || shell) {
-      const muzzle = shell ? 4 : 0.74;
+      const muzzle = tower ? barrel : shell ? 4 : 0.74;
       this.emitParticle(
         x + dx * muzzle,
         y + dy * muzzle - 0.19,
         z + dz * muzzle,
-        shell ? 0.85 : 0.17,
-        shell ? 0.13 : 0.08,
-        FLASH,
+        shell ? 0.85 : tower ? 0.39 : 0.17,
+        shell || tower ? 0.13 : 0.08,
+        tower ? color : FLASH,
         dx * 0.2,
         0.09,
         dz * 0.2,

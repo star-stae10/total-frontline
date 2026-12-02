@@ -60,6 +60,21 @@ function createTank(battle, location, station, team, yaw) {
   };
 }
 
+export function createSiegeTank(battle, unit) {
+  const side = unit.siegeDirection;
+  const origin = { x: unit.x + 4.2 * side, z: unit.z };
+  const tank = createTank(
+    battle,
+    origin,
+    `wave-${battle.nextId()}`,
+    unit.team,
+    (-side * Math.PI) / 2,
+  );
+  if (tank.hp <= 0 || distanceSquared(tank, unit) > 8 ** 2) return null;
+  tank.siegeWave = true;
+  return tank;
+}
+
 export function enterTank(battle, soldier, tank) {
   if (
     soldier.hp <= 0 ||
@@ -156,6 +171,7 @@ export function updateTanks(battle, dt) {
   for (const tank of battle.tanks) {
     const depot = battle.points.find((point) => point.id === tank.station);
     if (tank.hp <= 0) {
+      if (tank.siegeWave) continue;
       const owner = depot ? depot.owner : tank.team;
       if (!owner || battle.time < tank.respawnAt) continue;
       const position = openPosition(
