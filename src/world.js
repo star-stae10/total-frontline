@@ -292,6 +292,10 @@ export class View {
     this.scene.fog = new THREE.FogExp2(lighting.fog, 0.0025);
     this.camera = new THREE.PerspectiveCamera(76, 1, 0.085, 2400);
     this.camera.rotation.order = "YXZ";
+    this.overviewAttitude = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(-Math.PI / 2, 0, 0, "YXZ"),
+    );
+    this.overviewPosition = new THREE.Vector3();
     this.sun = addLight(this.scene);
     this.terrain = buildTerrain(this.scene);
     this.scenery = buildScenery(this.scene);
@@ -408,8 +412,20 @@ export class View {
 
   setCamera(state, menu) {
     const { camera } = this;
-    const fov = menu ? 49 : THREE.MathUtils.clamp(state.fov ?? 76, 13, 115);
-    if (camera.fov !== fov) {
+    const overview = state.overview;
+    const blend = overview
+      ? THREE.MathUtils.smoothstep(overview.blend, 0, 1)
+      : 0;
+    const fov = menu
+      ? 49
+      : THREE.MathUtils.lerp(
+          THREE.MathUtils.clamp(state.fov ?? 76, 13, 115),
+          42,
+          blend,
+        );
+    const far = overview ? Math.max(2400, overview.height + 900) : 2400;
+    if (camera.fov !== fov || camera.far !== far) {
+      camera.far = far;
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
@@ -477,10 +493,17 @@ export class View {
         }
       }
     }
+    if (overview) {
+      this.overviewPosition.set(overview.x, overview.height, overview.z);
+      camera.position.lerp(this.overviewPosition, blend);
+      camera.quaternion.slerp(this.overviewAttitude, blend);
+    }
     camera.updateMatrixWorld();
     this.terrain.sky.position.copy(camera.position);
     this.terrain.sky.scale.setScalar(1840);
-    this.scene.fog.density = menu ? 0.00132 : 1.55 / this.renderDistance;
+    this.scene.fog.density = menu
+      ? 0.00132
+      : THREE.MathUtils.lerp(1.55 / this.renderDistance, 0.00032, blend);
     const shadowX = Math.round(camera.position.x / 11) * 11;
     const shadowZ = Math.round(camera.position.z / 11) * 11 - (menu ? 60 : 0);
     if (shadowX !== this.lastShadowX || shadowZ !== this.lastShadowZ) {
@@ -514,11 +537,13 @@ export class View {
   }
 
   animateForces(sim, state) {
-    const limit = Math.min(
-      this.renderDistance,
-      this.quality === "low" ? 305 : 500,
-    );
+    const limit = state.overview
+      ? 1150
+      : Math.min(this.renderDistance, this.quality === "low" ? 305 : 500);
     const visible = (object) =>
+      (!state.recon ||
+        object.team === sim.player.team ||
+        state.recon.has(object.id)) &&
       Math.abs(object.x - this.camera.position.x) < limit &&
       Math.abs(object.z - this.camera.position.z) < limit;
     for (const components of Object.values(this.forces)) {
@@ -532,7 +557,9 @@ export class View {
             (sim.suit.assembly &&
               (sim.time - sim.suit.assembly.startedAt) / SUIT.assembly >=
                 SUIT_BODY_REVEAL) ||
-            (!state.thirdPerson && state.air !== "drone"))) ||
+            (!state.thirdPerson &&
+              !state.overview &&
+              state.air !== "drone"))) ||
         soldier.hp <= 0 ||
         soldier.tankId ||
         !visible(soldier)
@@ -540,7 +567,7 @@ export class View {
         continue;
       const dx = soldier.x - this.camera.position.x;
       const dz = soldier.z - this.camera.position.z;
-      if (dx * dx + dz * dz < 0.62 ** 2) continue;
+      if (!state.overview && dx * dx + dz * dz < 0.62 ** 2) continue;
       const parts = this.forces[soldier.team];
       if (!parts || parts.body.count >= parts.body.instanceMatrix.count)
         continue;
@@ -881,7 +908,10 @@ export class View {
     if (this.terrain.water)
       this.terrain.water.material.uniforms.time.value = this.elapsed;
     this.animateForces(menu ? null : sim, cameraState);
-    this.animateFacilities(menu ? null : sim, cameraState);
+    this.animateFacilities(menu ? null : sim, {
+      ...cameraState,
+      thirdPerson: cameraState.thirdPerson || Boolean(cameraState.overview),
+    });
     this.animateSuit(menu ? null : sim, cameraState);
     const flash = this.effects.update(
       menu ? null : sim,
@@ -892,7 +922,11 @@ export class View {
     );
     const showWeapon = this.animateWeapon(
       sim,
-      { ...cameraState, menu },
+      {
+        ...cameraState,
+        menu,
+        thirdPerson: cameraState.thirdPerson || Boolean(cameraState.overview),
+      },
       dt,
       flash,
     );

@@ -145,6 +145,12 @@ export const AI = {
     accuracy: 0.034,
     interval: 1.39,
     approach: 0.59,
+    playerSight: 0.4,
+    playerReaction: 1.35,
+    playerAccuracy: 2.5,
+    playerDamage: 0.36,
+    playerBurst: 2,
+    playerReaim: 1.3,
   },
   normal: {
     thought: 0.38,
@@ -152,6 +158,12 @@ export const AI = {
     accuracy: 0.024,
     interval: 1.14,
     approach: 0.66,
+    playerSight: 0.5,
+    playerReaction: 0.95,
+    playerAccuracy: 1.9,
+    playerDamage: 0.52,
+    playerBurst: 3,
+    playerReaim: 1.0,
   },
   hard: {
     thought: 0.28,
@@ -159,6 +171,12 @@ export const AI = {
     accuracy: 0.019,
     interval: 0.96,
     approach: 0.78,
+    playerSight: 0.62,
+    playerReaction: 0.55,
+    playerAccuracy: 1.3,
+    playerDamage: 0.72,
+    playerBurst: 5,
+    playerReaim: 0.7,
   },
 };
 

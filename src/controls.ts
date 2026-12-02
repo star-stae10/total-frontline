@@ -38,7 +38,10 @@ export class Controls {
     window.addEventListener("keydown", (e) => {
       if (!this.active()) return;
       const key = this.action(e.code);
-      if (!key || (!this.gameplay() && key !== "map" && key !== "score"))
+      if (
+        !key ||
+        (!this.gameplay() && !["map", "score", "commander"].includes(key))
+      )
         return;
       e.preventDefault();
       if (!e.repeat) {

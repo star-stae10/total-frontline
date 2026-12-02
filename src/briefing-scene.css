@@ -1,0 +1,371 @@
+.briefing-scene {
+  --signal: #8edbf5;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  height: clamp(105px, 24vw, 176px);
+  margin-bottom: 12px;
+  background:
+    radial-gradient(ellipse at 62% 35%, #738a86 0%, transparent 64%),
+    linear-gradient(#111f28, #344f50 58%, #152f33);
+}
+.briefing-scene[data-team="red"] {
+  --signal: #f6ac88;
+}
+.briefing-scene[data-map="city"] {
+  background:
+    radial-gradient(ellipse at 56% 42%, #7f6f65, transparent 63%),
+    linear-gradient(#131a29, #3e4850 62%, #111f2a);
+}
+.briefing-landscape {
+  position: absolute;
+  inset: 0;
+  animation: briefing-pan 14s ease-out both;
+}
+.briefing-landscape > i {
+  position: absolute;
+  display: block;
+}
+.briefing-ridge {
+  inset: 15% -2% 18%;
+  background: linear-gradient(#425e60, #182d31 74%);
+  clip-path: polygon(
+    0 22%,
+    9% 1%,
+    27% 28%,
+    40% 11%,
+    53% 43%,
+    63% 37%,
+    74% 12%,
+    82% 23%,
+    90% 15%,
+    100% 32%,
+    100% 100%,
+    0 100%
+  );
+}
+.briefing-water {
+  inset: 48% 0 0;
+  background:
+    repeating-linear-gradient(174deg, #b1d8d02b 0 2px, transparent 2px 18px) 0
+      0 / 160% 120%,
+    linear-gradient(115deg, #173238, #4e7a80, #1a383f);
+  clip-path: polygon(54% 0, 65% 0, 81% 100%, 22% 100%);
+  animation: briefing-current 1.8s linear infinite;
+}
+.briefing-bridge {
+  inset: 55% -1% 6%;
+  background:
+    linear-gradient(
+      #8b9c92 0 6%,
+      #223537 6% 15%,
+      #576661 15% 20%,
+      transparent 20%
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 15%,
+      #17292c 15% 17%,
+      transparent 17% 20%
+    );
+  clip-path: polygon(
+    0 0,
+    47% 0,
+    50% 16%,
+    54% 5%,
+    57% 15%,
+    59% 0,
+    100% 0,
+    100% 22%,
+    87% 22%,
+    87% 84%,
+    68% 84%,
+    68% 30%,
+    41% 24%,
+    41% 89%,
+    21% 89%,
+    21% 24%,
+    0 24%
+  );
+}
+.briefing-buildings {
+  inset: 18% -1% 30%;
+  background: linear-gradient(#46525a, #152733 89%);
+  clip-path: polygon(
+    0 29%,
+    6% 29%,
+    6% 16%,
+    14% 16%,
+    14% 43%,
+    18% 43%,
+    18% 22%,
+    22% 22%,
+    22% 7%,
+    27% 7%,
+    27% 62%,
+    32% 62%,
+    32% 37%,
+    42% 37%,
+    42% 63%,
+    50% 63%,
+    50% 31%,
+    57% 31%,
+    57% 51%,
+    64% 51%,
+    64% 14%,
+    71% 14%,
+    71% 27%,
+    77% 27%,
+    77% 8%,
+    84% 8%,
+    84% 47%,
+    90% 47%,
+    90% 27%,
+    96% 27%,
+    96% 43%,
+    100% 43%,
+    100% 100%,
+    0 100%
+  );
+}
+.briefing-buildings::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background:
+    repeating-linear-gradient(90deg, #dbd4a83d 0 4px, #253541 4px 12px),
+    repeating-linear-gradient(0deg, transparent 0 4px, #253541 4px 12px);
+  background-blend-mode: multiply;
+  animation: briefing-blackout 3s ease-out both;
+}
+.briefing-control {
+  left: 50%;
+  top: 53%;
+  width: 19%;
+  height: 18%;
+  border-top: 3px solid #9aa89d;
+  background: linear-gradient(90deg, #37494c, #56615c 48%, #263b42 49%);
+  box-shadow: 0 12px #152631;
+}
+.briefing-route {
+  top: 62%;
+  left: 5%;
+  width: 48%;
+  height: 2px;
+  color: var(--signal);
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 9px,
+    transparent 9px 16px
+  );
+  transform-origin: left;
+  animation: briefing-route 2s ease-out 0.4s both;
+}
+.briefing-scene[data-team="red"] .briefing-route {
+  left: auto;
+  right: 5%;
+  transform-origin: right;
+}
+.briefing-scene[data-map="city"] .briefing-route {
+  top: 71%;
+}
+.briefing-convoy {
+  --travel: 33cqw;
+  left: 11%;
+  top: 57%;
+  width: clamp(16px, 4cqw, 52px);
+  aspect-ratio: 2.8;
+  border-radius: 2px 5px 1px 1px;
+  background: linear-gradient(90deg, #1a272a 67%, #475351 68%);
+  box-shadow:
+    inset -3px 0 var(--signal),
+    0 3px 2px #071415;
+  animation: briefing-convoy 7s cubic-bezier(0.24, 0.6, 0.4, 1) both;
+}
+.briefing-scene[data-team="red"] .briefing-convoy {
+  --travel: -32cqw;
+  left: 84%;
+  box-shadow:
+    inset 3px 0 var(--signal),
+    0 3px 2px #071415;
+}
+.briefing-scene[data-map="city"] .briefing-convoy {
+  top: 67%;
+}
+.briefing-beacon {
+  top: 53%;
+  left: 55%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 14px 3px var(--signal);
+  animation: briefing-beacon 1.8s ease-out infinite;
+}
+.briefing-scene[data-map="city"] .briefing-beacon {
+  top: 51%;
+  left: 60%;
+}
+.briefing-scene {
+  container-type: inline-size;
+}
+.briefing-rain {
+  position: absolute;
+  inset: -40% -20%;
+  opacity: 0.3;
+  background: repeating-linear-gradient(
+    111deg,
+    transparent 0 31px,
+    #b7d2d530 32px 33px,
+    transparent 34px 51px
+  );
+  mask-image: linear-gradient(5deg, transparent, #000 50%);
+  animation: briefing-rain 0.75s linear infinite;
+}
+.opening-view {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: #0e1c24;
+}
+.opening-view .briefing-scene {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+}
+.opening-view::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(0deg, #081319 0%, #0b181de6 12%, transparent 63%);
+}
+.opening-view[data-phase="0"] .briefing-route,
+.opening-view[data-phase="0"] .briefing-convoy {
+  visibility: hidden;
+  animation: none;
+}
+.opening-view[data-phase="1"] .briefing-beacon {
+  opacity: 0.55;
+}
+.opening-view[data-phase="2"] .briefing-beacon {
+  width: 10px;
+  height: 10px;
+  transition:
+    width 0.3s,
+    height 0.3s;
+}
+.opening-briefing {
+  position: absolute;
+  z-index: 2;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(8%, env(safe-area-inset-bottom));
+  left: max(24px, env(safe-area-inset-left));
+  max-width: 680px;
+  border-left: 2px solid #d5bd7d;
+  padding: 10px 0 10px clamp(15px, 3vw, 36px);
+  color: #f2f1e8;
+}
+.opening-role {
+  color: #e8cc8e;
+  font-size: clamp(12px, 2vw, 16px);
+}
+.opening-briefing h2 {
+  margin: 4px 0 8px;
+  font-size: clamp(30px, 6vw, 70px);
+  line-height: 1.1;
+}
+.opening-line {
+  min-height: 3em;
+  margin: 0;
+  font-size: clamp(14px, 2.3vw, 21px);
+  line-height: 1.6;
+  animation: briefing-caption 0.32s ease-out both;
+}
+.opening-skip {
+  position: absolute;
+  z-index: 2;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 14px;
+  text-align: center;
+}
+@keyframes briefing-pan {
+  from {
+    transform: scale(1.13) translateX(-2%);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes briefing-current {
+  to {
+    background-position:
+      120px 20px,
+      0 0;
+  }
+}
+@keyframes briefing-blackout {
+  26%,
+  42% {
+    opacity: 0.8;
+  }
+  33%,
+  56%,
+  100% {
+    opacity: 0.08;
+  }
+}
+@keyframes briefing-route {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes briefing-convoy {
+  to {
+    transform: translateX(var(--travel));
+  }
+}
+@keyframes briefing-beacon {
+  35%,
+  100% {
+    box-shadow: 0 0 18px 5px transparent;
+  }
+}
+@keyframes briefing-rain {
+  to {
+    transform: translate(11px, 91px);
+  }
+}
+@keyframes briefing-caption {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .briefing-scene *,
+  .opening-line {
+    animation: none !important;
+    transition: none !important;
+  }
+  .briefing-convoy {
+    transform: translateX(var(--travel));
+  }
+  .briefing-buildings::after {
+    opacity: 0.08;
+    animation: none;
+  }
+}

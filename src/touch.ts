@@ -29,7 +29,7 @@ export class TouchInput {
     this.panel.innerHTML = `
       <div class="touch-tools">
         ${button("map", "地图")}${button("touchScore", "战绩")}
-        ${button("camera", "视角")}${button("pause", "暂停")}
+        ${button("commander", "指挥")}${button("camera", "视角")}${button("pause", "暂停")}
       </div>
       <div class="touch-move">
         ${button("sprint", "冲刺")}

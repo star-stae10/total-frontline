@@ -438,6 +438,58 @@ test("AI 对真人玩家缩短索敌距离，仍能在原距离发现同阵营 A
   assert.equal(enemy.target, player);
 });
 
+test("常规 AI 从正面发现玩家后先瞄准，三发短点射后重新瞄准", () => {
+  const b = still({ red: 1, difficulty: "normal" });
+  const [player, enemy] = b.soldiers;
+  Object.assign(player, { x: 0, y: 180, z: 28 });
+  Object.assign(enemy, { x: 0, y: 180, z: 0, yaw: 0, decisionAt: 0 });
+  updateAI(b, enemy, 0);
+  assert.equal(enemy.target, null);
+
+  Object.assign(enemy, { y: 180, yaw: Math.PI, decisionAt: 0 });
+  updateAI(b, enemy, 0);
+  assert.equal(enemy.target, player);
+  assert.ok(enemy.fireAt - b.time >= 0.8);
+  assert.equal(count(b, "shot"), 0);
+
+  enemy.decisionAt = Infinity;
+  enemy.navGoal = null;
+  enemy.fireAt = b.time;
+  for (let i = 0; i < 4; i++) {
+    enemy.currentSlot.cooldown = 0;
+    updateAI(b, enemy, 0);
+  }
+  assert.equal(count(b, "shot"), 3);
+  assert.ok(enemy.fireAt > b.time);
+});
+
+test("难度按级降低敌方武器对玩家的伤害，击杀事件区分敌我", () => {
+  for (const [difficulty, expectedHp] of [
+    ["easy", 82],
+    ["normal", 74],
+    ["hard", 64],
+  ]) {
+    const b = still({ blue: 2, red: 1, difficulty, friendlyFire: true });
+    const [player, ally, enemy] = b.soldiers;
+    b.damage(player, 50, enemy, "rifle");
+    assert.equal(player.hp, expectedHp);
+    b.damage(ally, 50, enemy, "rifle");
+    assert.equal(ally.hp, 50);
+    b.damage(enemy, 100, player, "rifle");
+    b.damage(enemy, 100, player, "rifle");
+    b.damage(ally, 100, player, "rifle");
+    const kills = b.events.filter((ev) => ev.type === "kill");
+    assert.deepEqual(
+      kills.map((ev) => [ev.confirmed, ev.targetName]),
+      [
+        [true, enemy.name],
+        [false, ally.name],
+      ],
+    );
+    assert.equal(player.kills, 1);
+  }
+});
+
 test("AI 子弹先打直升机装甲，击毁后驾驶员撤离且直升机返回原点", () => {
   const b = still({ red: 1 });
   const { helicopter, helicopterHome } = b.airSupport;

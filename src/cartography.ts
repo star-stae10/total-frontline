@@ -134,6 +134,30 @@ export function drawMap(
     ctx.restore();
   }
 }
+const tacticalSheets = new WeakMap<Layout, HTMLCanvasElement>();
+
+export function tacticalTerrain(layout: Layout) {
+  const cached = tacticalSheets.get(layout);
+  if (cached) return cached;
+  const sheet = document.createElement("canvas");
+  sheet.width = sheet.height = 720;
+  const c = sheet.getContext("2d")!;
+  const scale = sheet.width / layout.size;
+  const position = (n: number) => (n + layout.size / 2) * scale;
+  c.drawImage(landscape(layout), 0, 0, sheet.width, sheet.height);
+  drawTerrain(c, layout, position, position, scale, scale);
+  c.fillStyle = layout.id === "city" ? "#869196" : "#67766a";
+  for (const o of layout.obstacles)
+    c.fillRect(
+      position(o.x - o.w / 2),
+      position(o.z - o.d / 2),
+      o.w * scale,
+      o.d * scale,
+    );
+  tacticalSheets.set(layout, sheet);
+  return sheet;
+}
+
 function drawTerrain(
   c: CanvasRenderingContext2D,
   layout: Layout,

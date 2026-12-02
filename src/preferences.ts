@@ -20,6 +20,7 @@ export const defaults = {
   mortar: true,
   overtime: false,
   friendlyFire: false,
+  commanderPause: false,
   weapon: "rifle",
   seed: 1947,
   spawn: "hq",
@@ -44,6 +45,7 @@ export const keyDefaults = {
   supply: "KeyB",
   camera: "KeyC",
   suit: "KeyV",
+  commander: "KeyK",
 };
 export const keyNames = {
   forward: "前进",
@@ -64,12 +66,14 @@ export const keyNames = {
   supply: "补给站配装",
   camera: "切换第一 / 第三人称",
   suit: "召唤霁光战衣",
+  commander: "切换指挥官模式",
 };
 export const prefDefaults = {
   sensitivity: 1,
   fov: 76,
   volume: 65,
   sfx: 80,
+  music: 55,
   quality: "medium",
   shadow: "medium",
   distance: 850,

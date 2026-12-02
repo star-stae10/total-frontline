@@ -25,6 +25,16 @@ function playerVehicle(battle) {
   return battle.tanks.find((tank) => tank.id === battle.player.tankId);
 }
 
+export function isPlayerControlled(battle, target) {
+  const player = battle.player;
+  return (
+    player.isPlayer &&
+    (target === player ||
+      target.driverId === player.id ||
+      target === battle.airSupport.active)
+  );
+}
+
 export function damage(battle, target, amount, attacker, weapon = "unknown") {
   if (!target || target.hp <= 0 || amount <= 0 || battle.winner) return false;
   if (target.isPlayer) target = playerVehicle(battle) ?? target;
@@ -37,6 +47,17 @@ export function damage(battle, target, amount, attacker, weapon = "unknown") {
     return false;
   if ((target.protectedUntil ?? 0) > battle.time && attacker !== target)
     return false;
+  const enemyAttack = attacker && attacker.team !== target.team;
+  if (
+    weapon !== "unknown" &&
+    enemyAttack &&
+    !attacker.isPlayer &&
+    target.isPlayer
+  ) {
+    const protection = AI[battle.options.difficulty].playerDamage;
+    // A tank shell can apply both impact damage and splash damage.
+    amount *= weapon === "tank" ? protection * 0.65 : protection;
+  }
   const received = Math.min(amount, target.hp);
   target.hp -= received;
   if (
@@ -99,6 +120,8 @@ export function damage(battle, target, amount, attacker, weapon = "unknown") {
       targetId: target.id,
       team: attacker?.team,
       weapon,
+      confirmed: Boolean(enemyKill),
+      targetName: target.name,
       text:
         attacker && attacker !== target
           ? `${attacker.name} 击倒了 ${target.name}`
@@ -264,7 +287,11 @@ export function shootSoldier(battle, soldier) {
   const spread = weapon.spread * (soldier.ads ? 0.23 : 1) * stance * movement;
   const inaccuracy = soldier.isPlayer
     ? 0
-    : AI[battle.options.difficulty].accuracy * (soldier.crouch ? 0.7 : 1);
+    : AI[battle.options.difficulty].accuracy *
+      (soldier.crouch ? 0.7 : 1) *
+      (soldier.target && isPlayerControlled(battle, soldier.target)
+        ? AI[battle.options.difficulty].playerAccuracy
+        : 1);
   const jitter = () => battle.random() + battle.random() - 1;
   const yaw = soldier.yaw + jitter() * inaccuracy;
   const pitch = soldier.pitch + jitter() * inaccuracy;

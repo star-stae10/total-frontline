@@ -10,6 +10,7 @@ import {
 } from "./preferences";
 import { getMap, MAPS } from "./map.js";
 import { briefingFor } from "./briefing.js";
+import { briefingScene } from "./briefing-scene";
 import { suitPaintId, suitPaints } from "./suit-paint.js";
 export type Setup = typeof defaults;
 export type Prefs = typeof prefDefaults;
@@ -53,16 +54,22 @@ const check = (k: string, label: string, v: boolean) =>
   `<label class="check"><input name="${k}" type="checkbox" ${v ? "checked" : ""}>${label}</label>`;
 export function briefingContent(map: string, team: string) {
   const { title, role, setting, reason, order } = briefingFor(map, team);
-  return `<header class="briefing-head"><h3>${esc(title)}</h3><span>${esc(role)}</span></header><p>${esc(setting)}</p><p>${esc(reason)}</p><p class="briefing-order">${esc(order)}</p>`;
+  return `<header class="briefing-head"><h3>${esc(title)}</h3><span>${esc(role)}</span></header>${briefingScene(map, team)}<p>${esc(setting)}</p><p>${esc(reason)}</p><p class="briefing-order">${esc(order)}</p>`;
 }
 
-export function openingBriefing(map: string, team: string, ready: boolean) {
-  const { title, opening } = briefingFor(map, team);
-  return `<section class="opening-view">${
-    ready
-      ? button("enter-opening", "进入战场", "primary opening-skip")
-      : `<aside class="opening-briefing" id="opening-briefing"><strong>${esc(title)}</strong><div>${esc(opening)}</div></aside>${button("skip-opening", "跳过剧情", "secondary opening-skip")}`
-  }</section>`;
+export function openingBriefing(map: string, team: string) {
+  const { title, incident, role, opening, order } = briefingFor(map, team);
+  return `<section class="opening-view" data-phase="0">
+    ${briefingScene(map, team)}
+    <div class="opening-briefing" id="opening-briefing">
+      <span class="opening-role">${esc(role)}</span>
+      <h2>${esc(title)}</h2>
+      <p class="opening-line" data-line="0">${esc(incident)}</p>
+      <p class="opening-line" data-line="1" hidden>${esc(opening)}</p>
+      <p class="opening-line" data-line="2" hidden>${esc(order)}</p>
+    </div>
+    ${button("skip-opening", "跳过剧情", "secondary opening-skip")}
+  </section>`;
 }
 
 export function briefing(map: string, team: string) {
@@ -90,7 +97,7 @@ export function setup(o: Setup) {
   return panel(
     "BATTLE CONFIGURATION",
     "自定义战役",
-    `<form id="setup" data-team="${o.team === "red" ? "red" : "blue"}"><h3>战场部署 <small>五点争夺</small></h3><div class="formgrid">${select("map", "战场地图", maps, o.map)}${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服" }, o.mode)}${select("weapon", "初始装备", weapons, o.weapon)}${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}${num("blue", "蓝军兵力", o.blue, 1, 30)}${num("red", "红军兵力", o.red, 1, 30)}${num("duration", "限时时长（秒）", o.duration, 10, 7200)}${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}${num("seed", "战场随机种子", o.seed, 1, 2147483647)}</div><fieldset class="suit-paints"><legend>霁光战衣涂装</legend><div class="paint-choices">${paints}</div></fieldset><section id="setup-briefing" class="briefing" aria-live="polite">${briefingContent(o.map, o.team)}</section><h3>初始控制权</h3><div class="owners">${points.map((point, i) => select("owner" + i, point.id + " " + point.name, owners, o.owners[i])).join("")}</div><div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("mortar", "启用迫击炮", o.mortar)}${check("friendlyFire", "友军伤害", o.friendlyFire)}${check("overtime", "平局加时", o.overtime)}</div><button class="primary">部署到战场 →</button></form>`,
+    `<form id="setup" data-team="${o.team === "red" ? "red" : "blue"}"><h3>战场部署 <small>五点争夺</small></h3><div class="formgrid">${select("map", "战场地图", maps, o.map)}${select("team", "加入阵营", { blue: "蓝军", red: "红军" }, o.team)}${select("mode", "对局模式", { timed: "限时争夺", conquest: "全面征服" }, o.mode)}${select("weapon", "初始装备", weapons, o.weapon)}${select("difficulty", "AI 难度", { easy: "新兵", normal: "常规", hard: "精锐" }, o.difficulty)}${num("blue", "蓝军兵力", o.blue, 1, 30)}${num("red", "红军兵力", o.red, 1, 30)}${num("duration", "限时时长（秒）", o.duration, 10, 7200)}${num("respawn", "重生间隔（秒）", o.respawn, 1, 30)}${num("seed", "战场随机种子", o.seed, 1, 2147483647)}</div><fieldset class="suit-paints"><legend>霁光战衣涂装</legend><div class="paint-choices">${paints}</div></fieldset><section id="setup-briefing" class="briefing" aria-live="polite">${briefingContent(o.map, o.team)}</section><h3>初始控制权</h3><div class="owners">${points.map((point, i) => select("owner" + i, point.id + " " + point.name, owners, o.owners[i])).join("")}</div><div class="checks">${check("tanks", "启用坦克", o.tanks)}${check("mortar", "启用迫击炮", o.mortar)}${check("friendlyFire", "友军伤害", o.friendlyFire)}${check("overtime", "平局加时", o.overtime)}${check("commanderPause", "指挥期间暂停战斗", o.commanderPause)}</div><button class="primary">部署到战场 →</button></form>`,
   );
 }
 export function settings(p: Prefs, back: string) {
@@ -98,7 +105,7 @@ export function settings(p: Prefs, back: string) {
   return panel(
     "SYSTEM SETTINGS",
     "游戏设置",
-    `<form id="settings"><div class="formgrid">${num("sensitivity", "视角灵敏度", p.sensitivity, 0.1, 5, 0.1)}${num("fov", "视野 FOV", p.fov, 55, 110)}${num("volume", "主音量 %", p.volume, 0, 100)}${num("sfx", "音效音量 %", p.sfx, 0, 100)}${select("quality", "画质", quality, p.quality)}${select("shadow", "阴影", { off: "关闭", ...quality }, p.shadow)}${num("distance", "视距（米）", p.distance, 200, 1600)}${num("scale", "渲染比例", p.scale, 0.5, 1.5, 0.1)}</div><div class="checks">${check("fps", "显示帧率", p.fps)}</div><details><summary>自定义键位</summary><div class="keygrid">${Object.entries(
+    `<form id="settings"><div class="formgrid">${num("sensitivity", "视角灵敏度", p.sensitivity, 0.1, 5, 0.1)}${num("fov", "视野 FOV", p.fov, 55, 110)}${num("volume", "主音量 %", p.volume, 0, 100)}${num("sfx", "音效音量 %", p.sfx, 0, 100)}${num("music", "背景音乐 %", p.music, 0, 100)}${select("quality", "画质", quality, p.quality)}${select("shadow", "阴影", { off: "关闭", ...quality }, p.shadow)}${num("distance", "视距（米）", p.distance, 200, 1600)}${num("scale", "渲染比例", p.scale, 0.5, 1.5, 0.1)}</div><div class="checks">${check("fps", "显示帧率", p.fps)}</div><details><summary>自定义键位</summary><div class="keygrid">${Object.entries(
       keyNames,
     )
       .map(

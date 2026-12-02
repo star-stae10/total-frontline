@@ -1,10 +1,14 @@
+import { Music, type MusicScene } from "./music";
+
 export class Sound {
   ctx: AudioContext | null = null;
   gain = 0.5;
+  private music?: Music;
   noise: AudioBuffer | null = null;
   unlock() {
     try {
       this.ctx ??= new AudioContext();
+      this.music ??= new Music(this.ctx);
       void this.ctx.resume().catch(() => {});
       if (!this.noise) {
         this.noise = this.ctx.createBuffer(
@@ -17,6 +21,33 @@ export class Sound {
       }
     } catch {}
   }
+  setMusic(scene: MusicScene, level: number) {
+    this.music?.set(scene, level);
+  }
+
+  confirmKill(streak: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running" || this.gain < 0.008) return;
+    const pitches = streak > 1 ? [523, 659, 880] : [540, 810];
+    for (const [i, pitch] of pitches.entries()) {
+      const at = ctx.currentTime + i * 0.065;
+      const tone = ctx.createOscillator();
+      const volume = ctx.createGain();
+      tone.type = "triangle";
+      tone.frequency.value = pitch;
+      volume.gain.setValueAtTime(0.001, at);
+      volume.gain.exponentialRampToValueAtTime(this.gain * 0.24, at + 0.009);
+      volume.gain.exponentialRampToValueAtTime(0.001, at + 0.14);
+      tone.connect(volume).connect(ctx.destination);
+      tone.onended = () => {
+        tone.disconnect();
+        volume.disconnect();
+      };
+      tone.start(at);
+      tone.stop(at + 0.14);
+    }
+  }
+
   play(type: string, level = 1, weapon = "rifle") {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== "running" || this.gain * level < 0.008) return;

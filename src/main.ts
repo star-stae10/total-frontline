@@ -1,4 +1,7 @@
 import "./style.css";
+import "./briefing-scene.css";
+import "./commander.css";
+import { CommanderUI } from "./commander";
 import { View } from "./world.js";
 import { Battle, WEAPONS } from "./sim.js";
 import { getMap, heightAt, selectMap } from "./map.js";
@@ -25,7 +28,15 @@ const root = el("interface"),
   sound = new Sound();
 let options = { ...defaults, ...read("setup", defaults) },
   prefs = { ...prefDefaults, ...read("settings", prefDefaults) };
-prefs.keys = { ...prefDefaults.keys, ...prefs.keys };
+const savedKeys = prefs.keys;
+prefs.keys = { ...prefDefaults.keys, ...savedKeys };
+if (!Object.hasOwn(savedKeys, "commander")) {
+  const used = new Set(Object.values(savedKeys));
+  prefs.keys.commander =
+    [prefs.keys.commander, "KeyJ", "KeyL", "KeyI", "KeyU", "F8"].find(
+      (key) => !used.has(key),
+    ) ?? prefs.keys.commander;
+}
 let sim: any = null,
   view: any,
   screen = "home",
@@ -52,7 +63,18 @@ let lastEvent = 0,
   fpsStarted = 0;
 let respawnSignature = "",
   noticeTimer = 0,
-  openingEndsAt = 0;
+  openingEndsAt = 0,
+  lastKillAt = -Infinity,
+  killStreak = 0,
+  killFeedbackUntil = 0;
+let commander: CommanderUI | null = null;
+let overviewIntel: CommanderUI["map"]["intel"] | undefined;
+let overview = { x: 0, z: 0, height: 1050 };
+let lastOverviewFrame = 0;
+let overviewBlend = 0;
+
+const openingDuration = 12000;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const controls = new Controls(
   canvas,
   () => prefs,
@@ -77,17 +99,31 @@ function unlock() {
   controls.clear();
   if (document.pointerLockElement) document.exitPointerLock();
 }
+function updateMusic() {
+  const scene = document.hidden
+    ? "off"
+    : screen === "battle" || (screen === "commander" && !sim?.paused)
+      ? "battle"
+      : screen === "opening" || screen === "opening-ready"
+        ? "briefing"
+        : "off";
+  sound.setMusic(scene, (prefs.volume * prefs.music) / 10000);
+}
 function applyPrefs() {
   sound.gain = (prefs.volume * prefs.sfx) / 10000;
   view?.setQuality?.({ ...prefs, renderDistance: prefs.distance });
+  updateMusic();
 }
 function show(s: string) {
   screen = s;
+  updateMusic();
   over = "";
   mapOpen = false;
   scoreHeld = false;
   binding = "";
-  root.className = s === "battle" ? "" : "menu";
+  commander = null;
+  root.className =
+    s === "battle" ? "" : s === "commander" ? "commanding" : "menu";
   if (s !== "battle") unlock();
   controls.touch.sync("", Boolean(sim?.airSupport.active));
   switch (s) {
@@ -113,15 +149,18 @@ function show(s: string) {
       root.innerHTML = menu.history(read("history", []), read("totals", {}));
       break;
     case "opening":
-    case "opening-ready":
-      root.innerHTML = menu.openingBriefing(
-        sim.options.map,
-        sim.player.team,
-        s === "opening-ready",
+      root.innerHTML = menu.openingBriefing(sim.options.map, sim.player.team);
+      break;
+    case "commander":
+      commander = new CommanderUI(
+        root,
+        sim,
+        keyLabel(prefs.keys.commander),
+        (success) => sound.play(success ? "capture" : "reload", 0.62),
       );
       break;
     case "battle":
-      root.innerHTML = hud();
+      root.innerHTML = hud(keyLabel(prefs.keys.commander));
       lastHud = -1;
       break;
     case "briefing":
@@ -131,7 +170,7 @@ function show(s: string) {
       root.innerHTML = menu.panel(
         "SIMULATION PAUSED",
         "战役暂停",
-        `<p>${sim.layout.name}　·　${teamName(sim.player.team)}　·　已进行 ${clock(sim.elapsed)}</p><div class="pausebuttons">${menu.button("resume", "继续战斗 →", "primary")}${menu.button("briefing", "战地简报", "secondary")}${menu.button("settings", "游戏设置", "secondary")}${menu.button("abandon", "结束本局并返回", "secondary")}</div>`,
+        `<p>${sim.layout.name}　·　${teamName(sim.player.team)}　·　已进行 ${clock(sim.elapsed)}</p><div class="pausebuttons">${menu.button("resume", "继续战斗 →", "primary")}${menu.button("commander", "战场指挥官", "secondary")}${menu.button("briefing", "战地简报", "secondary")}${menu.button("settings", "游戏设置", "secondary")}${menu.button("abandon", "结束本局并返回", "secondary")}</div>`,
         "resume",
       );
       break;
@@ -224,13 +263,16 @@ function start() {
   controls.yaw = sim.player.yaw;
   controls.pitch = 0;
   lastEvent = 0;
-  hit = hurt = 0;
+  overviewBlend = 0;
+  overviewIntel = undefined;
+  hit = hurt = killFeedbackUntil = killStreak = 0;
+  lastKillAt = -Infinity;
   feed = [];
   lastHp = sim.player.hp;
   acc = 0;
   stepAudio = 0;
   sound.unlock();
-  openingEndsAt = performance.now() + 12000;
+  openingEndsAt = performance.now() + openingDuration;
   lastHud = -1;
   show("opening");
 }
@@ -238,6 +280,15 @@ function enterBattle() {
   if (screen !== "opening" && screen !== "opening-ready") return;
   show("battle");
   controls.lock();
+}
+function enterCommander() {
+  if (!sim || sim.winner || sim.player.hp <= 0) return;
+  if (screen !== "battle" && screen !== "pause") return;
+  overview = { x: 0, z: 0, height: sim.layout.size };
+  lastOverviewFrame = 0;
+  sim.setPaused(sim.options.commanderPause);
+  acc = 0;
+  show("commander");
 }
 function resume() {
   if (!sim) return show("home");
@@ -288,6 +339,10 @@ function command(key: string, down: boolean) {
     return;
   }
   if (screen !== "battle") return;
+  if (key === "commander" && down) {
+    enterCommander();
+    return;
+  }
   if (key === "pause" && down) {
     pause();
     return;
@@ -340,6 +395,7 @@ document.addEventListener("pointerlockchange", () => {
 window.addEventListener("blur", pause);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
+  updateMusic();
 });
 window.addEventListener("keydown", (e) => {
   if (e.code === "F3" && screen === "battle") {
@@ -362,6 +418,15 @@ window.addEventListener("keydown", (e) => {
     const b = root.querySelector<HTMLElement>('[data-bind="' + binding + '"]');
     if (b) b.textContent = keyLabel(draft[binding as keyof typeof draft]);
     binding = "";
+    return;
+  }
+  if (
+    !e.defaultPrevented &&
+    screen === "commander" &&
+    (e.code === "Escape" || controls.action(e.code) === "commander")
+  ) {
+    e.preventDefault();
+    if (!e.repeat) resume();
     return;
   }
   if (e.code === "Escape") {
@@ -389,6 +454,7 @@ root.addEventListener("click", (e) => {
   else if (action === "skip-opening" || action === "enter-opening")
     enterBattle();
   else if (action === "resume") resume();
+  else if (action === "commander") enterCommander();
   else {
     if (action === "settings")
       back = sim && screen === "pause" ? "pause" : "home";
@@ -435,6 +501,7 @@ root.addEventListener("submit", (e) => {
       owners: [0, 1, 2, 3, 4].map((i) => str("owner" + i)),
       overtime: d.has("overtime"),
       friendlyFire: d.has("friendlyFire"),
+      commanderPause: d.has("commanderPause"),
       tanks: d.has("tanks"),
       mortar: d.has("mortar"),
     };
@@ -451,6 +518,7 @@ root.addEventListener("submit", (e) => {
       fov: num("fov"),
       volume: num("volume"),
       sfx: num("sfx"),
+      music: num("music"),
       distance: num("distance"),
       scale: num("scale"),
       fps: d.has("fps"),
@@ -497,9 +565,35 @@ function effects() {
       feed.push({ text: ev.text, time: now });
       if (feed.length > 4) feed.shift();
     }
+    if (
+      ev.type === "command-status" &&
+      (ev.status === "completed" || ev.status === "failed")
+    ) {
+      feed.push({ text: ev.text, time: now });
+      if (feed.length > 4) feed.shift();
+    }
     if (ev.type === "suit" && ev.phase)
       sound.play(ev.phase === "locked" ? "capture" : "reload", 0.75);
-    if (ev.type === "hit" && mine) hit = now + 190;
+    if (ev.type === "hit" && mine && screen === "battle") {
+      if (hit <= now + 190) {
+        delete el("hit").dataset.kill;
+        hit = now + 190;
+      }
+    }
+    if (ev.type === "kill" && ev.targetId === p.id) lastKillAt = -Infinity;
+    if (ev.type === "kill" && mine && ev.confirmed && screen === "battle") {
+      killStreak = ev.time - lastKillAt <= 4 ? killStreak + 1 : 1;
+      lastKillAt = ev.time;
+      killFeedbackUntil = now + 1750;
+      const confirmation = el("kill-confirmation");
+      confirmation.hidden = false;
+      el("kill-label").textContent =
+        killStreak > 1 ? `${killStreak} 连杀` : "击杀确认";
+      el("kill-target").textContent = ev.targetName;
+      el("hit").dataset.kill = "true";
+      hit = now + 420;
+      sound.confirmKill(killStreak);
+    }
     const level =
       mine || ev.type === "capture" ? 1 : Math.max(0, 1 - dist / 160) * 0.55;
     if (
@@ -586,16 +680,51 @@ function frame(now: number) {
     fpsStarted = now;
     frames = 0;
   }
-  if (screen === "opening" && now >= openingEndsAt && !document.hidden) {
-    if (controls.touch.enabled) enterBattle();
-    else show("opening-ready");
-    return;
+  if (screen === "opening" && !document.hidden) {
+    const remaining = openingEndsAt - now;
+    const phase = String(
+      Math.max(
+        0,
+        Math.min(2, Math.floor((openingDuration - remaining) / 4000)),
+      ),
+    );
+    const opening = root.querySelector<HTMLElement>(".opening-view")!;
+    if (opening.dataset.phase !== phase) {
+      opening.dataset.phase = phase;
+      for (const line of opening.querySelectorAll<HTMLElement>(".opening-line"))
+        line.hidden = line.dataset.line !== phase;
+    }
+    if (remaining <= 0) {
+      if (controls.touch.enabled) enterBattle();
+      else {
+        screen = "opening-ready";
+        const button =
+          opening.querySelector<HTMLButtonElement>(".opening-skip")!;
+        button.dataset.act = "enter-opening";
+        button.classList.replace("secondary", "primary");
+        button.textContent = "进入战场";
+      }
+      return;
+    }
   }
-  const active = screen === "battle" || screen === "dead";
+  const commanding = screen === "commander";
+  if (commanding || overviewBlend > 0) {
+    const delta = reducedMotion.matches ? 1 : dt / 0.46;
+    overviewBlend = Math.max(
+      0,
+      Math.min(1, overviewBlend + (commanding ? delta : -delta)),
+    );
+  }
+  const active = screen === "battle" || screen === "dead" || commanding;
   if (active && sim) {
     acc += dt;
     while (acc >= 1 / 60) {
-      const input = screen === "battle" && !over ? controls.sample() : {};
+      const input =
+        screen === "battle" && !over
+          ? controls.sample()
+          : commanding && !sim.airSupport.active
+            ? { crouch: sim.player.crouch }
+            : {};
       sim.step(1 / 60, input);
       acc -= 1 / 60;
       if (sim.winner) break;
@@ -605,7 +734,18 @@ function frame(now: number) {
       finish();
       return;
     }
-    if (screen === "battle" && sim.player.hp <= 0) show("dead");
+    if ((screen === "battle" || commanding) && sim.player.hp <= 0) {
+      sim.setPaused(false);
+      overviewBlend = 0;
+      show("dead");
+      lastHud = -1;
+      return;
+    }
+  }
+  if (commander) {
+    commander.update(now);
+    overview = commander.map.camera();
+    overviewIntel = commander.map.intel;
   }
   if (!view) return;
   if (!sim) {
@@ -656,14 +796,30 @@ function frame(now: number) {
     tankId: t?.id,
     moving: p.moving,
     sprint: controls.held("sprint"),
+    overview: overviewBlend > 0 ? { ...overview, blend: overviewBlend } : null,
+    recon: overviewBlend > 0 ? overviewIntel : undefined,
   };
-  if (active || lastHud < 0) {
-    view.update(sim, camera, active ? dt : 0);
+  if (
+    (active || lastHud < 0) &&
+    (!commanding || overviewBlend < 1 || now - lastOverviewFrame > 30)
+  ) {
+    const renderStep = commanding
+      ? (now - (lastOverviewFrame || now)) / 1000
+      : dt;
+    lastOverviewFrame = now;
+    view.update(sim, camera, active ? renderStep : 0);
     if (!active) lastHud = now;
+  }
+  if (screen === "battle") {
+    const hitMark = el("hit");
+    hitMark.hidden = now > hit;
+    if (hitMark.hidden) delete hitMark.dataset.kill;
+    el("kill-confirmation").hidden = now > killFeedbackUntil;
   }
   if (active && now - lastHud > 90) {
     lastHud = now;
     if (screen === "dead") updateDeath();
+    else if (commanding) return;
     else {
       refreshHud(
         sim,
@@ -671,7 +827,6 @@ function frame(now: number) {
         fps,
         prefs.fps,
         feed.map((f) => f.text),
-        hit,
         hurt,
         camera.thirdPerson,
       );

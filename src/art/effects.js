@@ -237,6 +237,7 @@ export class Effects {
     for (const event of sim?.events ?? []) {
       if (event.id <= this.lastEvent) continue;
       this.lastEvent = event.id;
+      if (cameraState.recon) continue;
       if (event.type === "shot") {
         const own = event.sourceId === sim.player?.id;
         if (event.weapon === "suit-pulse") {

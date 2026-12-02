@@ -1,6 +1,7 @@
 const operations = {
   frontier: {
     title: "断桥来电",
+    incident: "山洪切断边境公路，联合检修车队在中央大桥失联。",
     setting:
       "夜间山洪切断了边境公路。联合检修车队在中央大桥失联，桥两头各有一支救援队在等通行指令。备用无线电只剩一个可用频道，两军指挥部各自下达了抢占沿线据点的命令。",
     blue: {
@@ -20,6 +21,7 @@ const operations = {
   },
   city: {
     title: "全城停电",
+    incident: "风暴过后全城停电，市政广场仍能调度应急电力与交通信号。",
     setting:
       "主变电站在风暴中停摆，市政广场保留着能调度应急电力与交通信号的控制室。客运总站准备把滞留人员送出城，市立医院则告急。两支救援部队都试图控制广场，优先执行自己的应急调度。",
     blue: {
@@ -41,7 +43,7 @@ const operations = {
 
 export function briefingFor(map, team) {
   const operation = map === "city" ? operations.city : operations.frontier;
-  const { title, setting } = operation;
+  const { title, setting, incident } = operation;
   const orders = team === "red" ? operation.red : operation.blue;
-  return { title, setting, ...orders };
+  return { title, setting, incident, ...orders };
 }

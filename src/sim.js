@@ -57,6 +57,7 @@ import {
   flySuit,
   SUIT,
 } from "./logic/suit.js";
+import { Commander } from "./logic/commander.js";
 import { getMap, selectMap } from "./map.js";
 import { suitPaintId } from "./suit-paint.js";
 
@@ -99,6 +100,7 @@ function optionsFor(options) {
     tanks: options.tanks !== false,
     mortar: options.mortar === true,
     friendlyFire: options.friendlyFire === true,
+    commanderPause: options.commanderPause === true,
     weapon: LOADOUTS.includes(options.weapon) ? options.weapon : "rifle",
     seed: options.seed ?? 2026,
   };
@@ -236,6 +238,7 @@ export class Battle {
     }
     for (const soldier of this.soldiers)
       this.soldierById.set(soldier.id, soldier);
+    this.commander = new Commander(this);
     updateObjectives(this, 0);
     this.updateInteraction();
   }
@@ -591,6 +594,7 @@ export class Battle {
       this.objectiveChanged = false;
       this.nextOrdersAt = this.time + 5.8;
     }
+    this.commander.update();
     for (const soldier of this.soldiers) {
       if (soldier.hp <= 0) {
         if (!soldier.isPlayer && soldier.respawnAt <= this.time)
@@ -607,6 +611,7 @@ export class Battle {
     updateObjectives(this, STEP);
     this.updateInteraction();
     updateResult(this, STEP);
+    if (this.winner) this.commander.end();
   }
 
   updatePlayer(input, actions) {

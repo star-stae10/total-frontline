@@ -106,6 +106,7 @@ export function spawnSoldier(
     facilityId: null,
     mountedSlot: null,
     target: null,
+    burstShots: 0,
     moving: false,
     interactAt: battle.time + 0.25,
     protectedUntil: starting ? 0 : battle.time + 1.8,
