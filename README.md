@@ -4,7 +4,7 @@
 
 ## 启动
 
-**离线游玩**。双击项目根目录的 `Total-Frontline.html`，或从 [GitHub Release](https://github.com/star-stae10/total-frontline/releases/latest) 下载同名附件并打开。发送给朋友时只需发送这一个 HTML 文件。桌面浏览器的鼠标视角需要 Pointer Lock。手机可通过静态网页地址直接打开游戏。
+**离线游玩**。仓库根目录的 `Total-Frontline.html` 是已打包的完整游戏。[下载单文件 HTML](https://raw.githubusercontent.com/star-stae10/total-frontline/master/Total-Frontline.html)（若浏览器直接显示源码，请右键链接选择「另存为」）。下载后，用支持 WebGL2 和 Pointer Lock 的桌面浏览器打开即可离线游玩。分享时只需发送这个 HTML 文件。手机可通过静态网页地址打开游戏。
 
 **源码开发**。
 
