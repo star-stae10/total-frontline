@@ -21,3 +21,12 @@ W1、S1、U1 已集成。Q1 完成独立无头浏览器的完整操作链与性�
 | CS2 水晶、塔与摧毁表现 | P0 | 建筑与事件数据契约 | siege_3d | src/art/siege.js、src/world.js、渲染特效 | DONE，WebGL 实测塔、屏障、残骸与水晶碎裂 |
 | CS3 玩法入口、地图、成长与结算 | P0 | CS1、CS2 | 主 Agent | src/menu.ts、src/hud.ts、src/main.ts、局内成长 | DONE，配置持久化、HUD、指挥官地图和强化流程通过 |
 | CS4 双地图自动对局与交互回归 | P0 | CS1–CS3 | 主 Agent、测试子 Agent | tests、开发文档 | DONE，独立 Chromium、52 项逻辑检查及四路 240 人压力场景通过 |
+
+## 巨兽战争
+
+| 任务 | 负责 | 文件 | 验收 |
+|---|---|---|---|
+| TW1 模拟、技能、部位、场景与胜负 | titan_core | src/logic/titan*、tests/titan-core.test.js | 双地图、三种玩家角色和有限增援 |
+| TW2 泰坦建模、关节和设施破坏 | titan_art | src/art/titan* | 原创 30 米机甲、局部破损、盾与倒地 |
+| TW3 战斗整合、输入、HUD 和设置 | 主 Agent | Battle、战斗与地图接口、UI | 三种角色从实际菜单进入游戏 |
+| TW4 自动对局、压力与原模式回归 | 主 Agent、titan_browser | tests/titan-*、docs/PERFORMANCE.md | 内置 iab 实操继续受环境限制 |

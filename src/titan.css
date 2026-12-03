@@ -1,0 +1,151 @@
+.titan-overview {
+  width: min(580px, 72vw);
+  color: #ecf4f8;
+  padding: 9px 15px;
+  background: #09161eea;
+  border: 1px solid #726450;
+  border-top: 2px solid #ff946e;
+}
+.titan-overview header,
+.titan-intel {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px 16px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.titan-overview header strong {
+  font-size: 19px;
+  letter-spacing: 0.08em;
+}
+.titan-overview header span,
+.titan-alert {
+  color: #ffab8d;
+}
+.titan-intel {
+  font-size: 12px;
+  color: #adc2ca;
+}
+.titan-intel b {
+  color: #ecf4f8;
+}
+.titan-meter {
+  display: grid;
+  grid-template-columns: auto minmax(35px, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+  font-size: 11px;
+  padding: 5px 0;
+}
+.titan-meter progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #f58962;
+}
+.titan-meter.energy progress {
+  accent-color: #6bd4f8;
+}
+.titan-meter.shield progress {
+  accent-color: #97aefa;
+}
+.titan-alert {
+  margin-top: 5px;
+  font-size: 12px;
+}
+.titan-status {
+  padding: 8px;
+  background: #0b171eea;
+  border: 1px solid #526671;
+  width: min(360px, 70vw);
+}
+.titan-parts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  font-size: 11px;
+}
+.titan-parts span {
+  padding: 4px;
+  background: #15252d;
+  white-space: nowrap;
+}
+.titan-parts b {
+  display: block;
+}
+.titan-parts [data-health="healthy"] {
+  color: #9dd6b0;
+}
+.titan-parts [data-health="damaged"] {
+  color: #f4d283;
+}
+.titan-parts [data-health="critical"] {
+  color: #ff9b5a;
+}
+.titan-parts [data-health="down"] {
+  color: #ff8079;
+}
+.titan-skills {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+}
+.titan-skills button {
+  padding: 5px 2px;
+  color: #e3edf0;
+  background: #1c3542;
+  border: 1px solid #5b8294;
+  font-size: 10px;
+  pointer-events: auto;
+}
+.titan-skills button:disabled {
+  opacity: 0.62;
+}
+.titan-skills button > * {
+  display: block;
+}
+.titan-skills kbd {
+  color: #97d8ee;
+}
+.titan-hint {
+  font-size: 10px;
+  color: #c0ced3;
+}
+.hud[data-titan="spectate"] .cross,
+.hud[data-titan]:not([data-titan="human"]) #suit-status {
+  display: none;
+}
+.hud[data-titan] .tophud {
+  width: max-content;
+  max-width: 100%;
+  top: 15px;
+}
+.hud[data-titan] .tophud .flags {
+  margin: 0;
+}
+.hud[data-titan] .tophud .time {
+  display: none;
+}
+@media (max-width: 620px) {
+  .titan-overview {
+    width: min(92vw, 460px);
+    padding: 5px 8px;
+  }
+  .titan-intel {
+    gap: 4px;
+    font-size: 10px;
+  }
+  .titan-status {
+    width: min(270px, 70vw);
+  }
+  .titan-status .titan-parts {
+    font-size: 9px;
+  }
+  .titan-hint {
+    display: none;
+  }
+}
+
+#setup[data-mode="titan"] label:has([name="team"]),
+#setup[data-mode="titan"] label:has([name="commanderPause"]) {
+  display: none;
+}

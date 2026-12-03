@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MAP, heightAt } from "./map.js";
-import { groundRay } from "./logic/spatial.js";
+import { groundRay, structureHit } from "./logic/spatial.js";
 import { buildTerrain, lighting, visibleHeight } from "./art/terrain.js";
 import { buildScenery } from "./art/scenery.js";
 import {
@@ -11,6 +11,7 @@ import {
   TEAM_COLORS,
 } from "./art/models.js";
 import { Effects } from "./art/effects.js";
+import { TitanVisuals } from "./art/titan.js";
 import { SiegeVisuals } from "./art/siege.js";
 import {
   animateSuit,
@@ -303,6 +304,7 @@ export class View {
     this.forces = makeForces(this.scene);
     this.effects = new Effects(this.scene);
     this.siege = new SiegeVisuals(this.scene);
+    this.titan = new TitanVisuals(this.scene);
     this.flags = [
       ...MAP.points.map((point) =>
         makeFlag(
@@ -448,7 +450,35 @@ export class View {
     } else {
       camera.position.set(state.x ?? 0, state.y ?? 5, state.z ?? 0);
       camera.rotation.set(state.pitch ?? 0, state.yaw ?? 0, 0, "YXZ");
-      if (state.thirdPerson) {
+      if (state.titanOrbit) {
+        const eye = camera.position.clone();
+        const forward = camera.getWorldDirection(new THREE.Vector3());
+        const yaw = state.yaw ?? 0;
+        const chase = state.titanOrbit;
+        const offset = new THREE.Vector3(
+          Math.sin(yaw) * chase,
+          chase * 0.24 - forward.y * chase * 0.72,
+          Math.cos(yaw) * chase,
+        );
+        const distance = offset.length();
+        offset.divideScalar(distance);
+        let clear = groundRay(eye, offset, distance);
+        for (const structure of state.cameraSites ?? []) {
+          if (
+            Math.hypot(eye.x - structure.x, eye.z - structure.z) <
+            structure.radius
+          )
+            continue;
+          clear = Math.min(clear, structureHit(eye, offset, structure, clear));
+        }
+        camera.position.addScaledVector(offset, Math.max(0, clear - 0.75));
+        camera.position.y = Math.max(
+          camera.position.y,
+          heightAt(camera.position.x, camera.position.z) + 0.9,
+        );
+        camera.lookAt(eye.addScaledVector(forward, 75));
+        camera.position.y += state.shake ?? 0;
+      } else if (state.thirdPerson) {
         const eye = camera.position.clone();
         const forward = camera.getWorldDirection(new THREE.Vector3());
         const yaw = state.yaw ?? 0;
@@ -915,7 +945,8 @@ export class View {
     this.setCamera(cameraState, menu);
     for (const preview of this.previewTanks) preview.visible = menu;
     for (const flag of this.flags) {
-      flag.group.visible = menu || !sim?.siege || !flag.pointId;
+      flag.group.visible =
+        menu || (!sim?.siege && !sim?.titan) || !flag.pointId;
       if (!flag.group.visible) continue;
       const point =
         flag.pointId &&
@@ -928,6 +959,7 @@ export class View {
     }
     if (this.terrain.water)
       this.terrain.water.material.uniforms.time.value = this.elapsed;
+    this.titan.update(menu ? null : sim, dt);
     this.siege.update(
       menu ? null : sim,
       this.camera.position,
@@ -973,6 +1005,24 @@ export class View {
     }
   }
 
+  titanAim(sim) {
+    const origin = this.camera.position;
+    const direction = this.camera.getWorldDirection(
+      (this.titanRay ??= new THREE.Vector3()),
+    );
+    let distance = groundRay(origin, direction, 250);
+    for (const site of sim.titan.structures)
+      distance = Math.min(
+        distance,
+        structureHit(origin, direction, site, distance),
+      );
+    return {
+      x: origin.x + direction.x * distance,
+      y: origin.y + direction.y * distance,
+      z: origin.z + direction.z * distance,
+    };
+  }
+
   project(x, y, z) {
     if (typeof x === "object" && x !== null) ({ x, y, z } = x);
     this.screen.set(x, y, z).project(this.camera);
@@ -992,6 +1042,7 @@ export class View {
 
   dispose() {
     this.siege.dispose();
+    this.titan.dispose();
     disposeScene(this.scene);
     disposeScene(this.hands);
     this.sun.shadow.dispose();

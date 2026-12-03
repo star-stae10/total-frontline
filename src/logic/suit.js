@@ -17,6 +17,7 @@ export function beginSuit(battle, station = null) {
   const state = battle.suit;
   if (
     (battle.siege && !battle.options.siege.suit) ||
+    (battle.titan && !battle.titan.suitAvailable()) ||
     !p.isPlayer ||
     p.hp <= 0 ||
     !p.grounded ||
@@ -40,7 +41,7 @@ export function beginSuit(battle, station = null) {
       : null;
   const fromStation =
     (point?.owner === p.team ||
-      (battle.siege &&
+      ((battle.siege || battle.titan) &&
         station?.team === p.team &&
         battle.facilities.includes(station))) &&
     distanceSquared(p, station) <= SUIT.stationRange ** 2 &&
@@ -67,6 +68,10 @@ export function advanceSuitAssembly(battle) {
   const state = battle.suit;
   const assembly = state.assembly;
   if (!assembly) return false;
+  if (battle.titan && !battle.titan.suitAvailable()) {
+    state.assembly = null;
+    return false;
+  }
   if (battle.time - assembly.startedAt < SUIT.assembly) return true;
   const p = battle.player;
   battle.airSupport.active = {

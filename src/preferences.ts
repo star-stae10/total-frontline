@@ -1,3 +1,4 @@
+import { normalizeTitanOptions } from "./logic/titan.js";
 import { SIEGE_DEFAULTS } from "./logic/siege-layout.js";
 
 export const weapons = {
@@ -22,6 +23,7 @@ export const defaults = {
   red: 30,
   mode: "timed",
   siege: siegeDefaults,
+  titan: normalizeTitanOptions(),
   duration: 600,
   difficulty: "normal",
   respawn: 5,
@@ -85,6 +87,7 @@ export const prefDefaults = {
   volume: 65,
   sfx: 80,
   music: 55,
+  shake: 60,
   quality: "medium",
   shadow: "medium",
   distance: 850,

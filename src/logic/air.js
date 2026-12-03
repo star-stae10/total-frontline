@@ -178,6 +178,8 @@ function fireAir(battle, craft) {
   };
   const range = drone ? 700 : 280;
   let distance = groundRay(craft, direction, range);
+  const titanHit = battle.titan?.rayHit(craft, direction, distance);
+  if (titanHit) distance = titanHit.distance;
   for (const structure of battle.siege?.structures ?? [])
     distance = Math.min(
       distance,
@@ -250,7 +252,7 @@ export function flyAir(battle, controls, input, actions, aim, dt) {
   if (!structureCollision(battle, craft.x, craft.y - radius, nextZ, radius))
     craft.z = nextZ;
   let floor = groundUnder(craft.x, craft.z, Infinity, radius);
-  for (const site of battle.siege?.structures ?? []) {
+  for (const site of (battle.siege ?? battle.titan)?.structures ?? []) {
     if (
       site.hp > 0 &&
       distanceSquared(site, craft) < (site.radius + radius) ** 2

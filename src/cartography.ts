@@ -1,3 +1,4 @@
+import { drawTitanMap } from "./titan-ui";
 import { drawSiegeMap } from "./siege-ui";
 import { landscape } from "./topography";
 import { MAP, getMap } from "./map.js";
@@ -17,7 +18,10 @@ export function drawMap(
     H = canvas.height,
     span = small ? 310 : layout.size;
   const p = sim?.player,
-    controlled = sim?.airSupport?.active ?? p,
+    controlled =
+      sim?.titan && sim.titan.options.role !== "human"
+        ? sim.titan.boss
+        : (sim?.airSupport?.active ?? p),
     cx = small && controlled ? controlled.x : 0,
     cz = small && controlled ? controlled.z : 0;
   const X = (x: number) => W / 2 + ((x - cx) * W) / span,
@@ -51,9 +55,13 @@ export function drawMap(
       (o.d * H) / span,
     );
   }
+  if (sim?.titan)
+    drawTitanMap(ctx, sim.titan, (at) => ({ x: X(at.x), y: Z(at.z) }), small);
   if (sim?.siege)
     drawSiegeMap(ctx, sim.siege, (at) => ({ x: X(at.x), y: Z(at.z) }), small);
-  for (const [t, b] of Object.entries(sim?.siege ? {} : layout.bases)) {
+  for (const [t, b] of Object.entries(
+    sim?.siege || sim?.titan ? {} : layout.bases,
+  )) {
     ctx.fillStyle = colors[t as keyof typeof colors];
     ctx.font = "bold 12px monospace";
     ctx.textAlign = "center";

@@ -37,8 +37,19 @@ export function isPlayerControlled(battle, target) {
   );
 }
 
-export function damage(battle, target, amount, attacker, weapon = "unknown") {
+export function damage(
+  battle,
+  target,
+  amount,
+  attacker,
+  weapon = "unknown",
+  part,
+) {
   if (!target || target.hp <= 0 || amount <= 0 || battle.winner) return false;
+  if (target.kind === "titan" || target.kind === "titan-site")
+    return (
+      battle.titan?.damage(target, amount, attacker, weapon, part) ?? false
+    );
   if (target.isPlayer) target = playerVehicle(battle) ?? target;
   if (attacker?.isPlayer && battle.growth) amount *= battle.growth.damage;
   if (isStructure(target)) {
@@ -197,18 +208,29 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
   let limit = groundRay(origin, direction, range);
   let victim;
   let head = false;
+  let part;
   const air = battle.airSupport.active;
+  const titanHit = battle.titan?.rayHit(origin, direction, limit);
+  if (titanHit && titanHit.distance < limit) {
+    limit = titanHit.distance;
+    victim = titanHit.target;
+    part = titanHit.part;
+  }
   if (battle.siege) {
     for (const site of battle.siege.structures) {
       const hit = structureHit(origin, direction, site, limit);
       if (hit >= limit) continue;
       limit = hit;
       victim = site;
+      part = undefined;
     }
   }
   for (const target of battle.soldiers) {
     if (
       target.id === shooterId ||
+      (battle.titan &&
+        !battle.options.friendlyFire &&
+        target.team === "blue") ||
       target.hp <= 0 ||
       target.tankId ||
       (target.isPlayer && air && air.kind !== "drone")
@@ -219,6 +241,7 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
       limit = bounds.distance;
       victim = target;
       head = bounds.head;
+      part = undefined;
     }
   }
   for (const tank of battle.tanks) {
@@ -228,6 +251,7 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
       limit = hit;
       victim = tank;
       head = false;
+      part = undefined;
     }
   }
   if (air && battle.player.id !== shooterId) {
@@ -236,6 +260,7 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
       limit = hit;
       victim = air;
       head = false;
+      part = undefined;
     }
   }
   return {
@@ -244,6 +269,7 @@ function projectileHit(battle, origin, direction, range, shooterId, tankId) {
     z: origin.z + direction.z * limit,
     victim,
     head,
+    part,
     distance: limit,
   };
 }
@@ -272,7 +298,7 @@ export function shootSuit(battle, craft) {
     toY: trace.y,
     toZ: trace.z,
   });
-  damage(battle, trace.victim, 46, player, "suit-pulse");
+  damage(battle, trace.victim, 46, player, "suit-pulse", trace.part);
 }
 
 export function shootSoldier(battle, soldier) {
@@ -336,12 +362,18 @@ export function shootSoldier(battle, soldier) {
       weapon.damage *
       falloff *
       (hit.head ? 1.52 : 1) *
-      ("deaths" in hit.victim || isStructure(hit.victim)
+      ("deaths" in hit.victim ||
+      isStructure(hit.victim) ||
+      hit.victim.kind === "titan" ||
+      hit.victim.kind === "titan-site"
         ? 1
         : hit.victim.kind
           ? 0.65
           : 0.095);
-    to.set(hit.victim, (to.get(hit.victim) ?? 0) + amount);
+    const key = hit.part ? hit.victim.id + ":" + hit.part : hit.victim;
+    const total = to.get(key);
+    if (total) total.amount += amount;
+    else to.set(key, { victim: hit.victim, amount, part: hit.part });
   }
   soldier.kick = Math.min(
     0.088,
@@ -356,8 +388,8 @@ export function shootSoldier(battle, soldier) {
     toZ: trace.z,
   });
   soldier.shotAt = battle.time;
-  for (const [victim, amount] of to)
-    damage(battle, victim, amount, soldier, slot.key);
+  for (const { victim, amount, part } of to.values())
+    damage(battle, victim, amount, soldier, slot.key, part);
   return true;
 }
 
@@ -367,9 +399,11 @@ export function face(soldier, target) {
   const y =
     "deaths" in target
       ? target.y + (target.crouch ? 0.86 : 1.37)
-      : isStructure(target)
-        ? structureAimHeight(target)
-        : target.y + (target.kind ? 0 : 1.2);
+      : target.kind === "titan"
+        ? target.y + target.height * 0.59
+        : isStructure(target)
+          ? structureAimHeight(target)
+          : target.y + (target.kind ? 0 : 1.2);
   soldier.yaw = aimYaw(dx, dz);
   soldier.pitch = Math.atan2(
     y - (soldier.y + eyeHeight(soldier)),
@@ -511,6 +545,7 @@ export function blast(
   const targets = [...battle.soldiers, ...battle.tanks];
   if (air) targets.push(air);
   if (battle.siege) targets.push(...battle.siege.structures);
+  if (battle.titan) targets.push(battle.titan.boss, ...battle.titan.structures);
   for (const target of targets) {
     if (target.hp <= 0 || target.tankId || (target.isPlayer && shielded))
       continue;
@@ -519,7 +554,11 @@ export function blast(
       y: target.y + (target.kind ? 0 : 0.82),
       z: target.z,
     };
-    if (isStructure(target)) {
+    if (
+      isStructure(target) ||
+      target.kind === "titan" ||
+      target.kind === "titan-site"
+    ) {
       const dx = start.x - target.x;
       const dz = start.z - target.z;
       const spread = Math.hypot(dx, dz);
@@ -620,9 +659,11 @@ export function updateProjectiles(battle, dt) {
       if (
         shell.to.victim &&
         (isStructure(shell.to.victim) ||
+          shell.to.victim.kind === "titan" ||
+          shell.to.victim.kind === "titan-site" ||
           distanceSquared(shell.to, shell.to.victim) < 3 ** 2)
       ) {
-        damage(battle, shell.to.victim, 132, attacker, "tank");
+        damage(battle, shell.to.victim, 132, attacker, "tank", shell.to.part);
       }
       blast(
         battle,

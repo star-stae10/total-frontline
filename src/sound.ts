@@ -72,6 +72,67 @@ export class Sound {
     }
   }
 
+  titan(
+    event: string,
+    skill: string | undefined,
+    proximity: number,
+    beast = false,
+  ) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running" || proximity * this.gain < 0.01) return;
+    const profiles: Record<string, [number, number, number, OscillatorType]> = {
+      "titan-step": [53, 29, 0.2, "sine"],
+      "titan-impact": [113, 24, 0.48, "triangle"],
+      "titan-cast":
+        skill === "cannon"
+          ? [100, 467, 0.64, "triangle"]
+          : [71, 166, 0.23, "triangle"],
+      "titan-shield": [335, 200, 0.14, "sine"],
+      "titan-armor": [385, 49, 0.38, "triangle"],
+      "titan-phase": [250, 570, 0.67, "sawtooth"],
+      "titan-site-destroyed": [123, 26, 0.63, "triangle"],
+      "titan-fall": [72, 21, 1.3, "triangle"],
+    };
+    const beastCalls: Record<string, [number, number, number, OscillatorType]> =
+      {
+        cannon: [105, 34, 0.61, "sawtooth"],
+        pulse: [76, 33, 0.69, "sawtooth"],
+        overload: [57, 108, 0.72, "sawtooth"],
+      };
+    const roar =
+      beast && event === "titan-cast" && skill ? beastCalls[skill] : undefined;
+    const profile = roar ?? profiles[event];
+    if (!profile) return;
+    const [start, end, length, wave] = profile;
+    const at = ctx.currentTime;
+    const tone = ctx.createOscillator();
+    const volume = ctx.createGain();
+    tone.type = wave;
+    tone.frequency.setValueAtTime(start, at);
+    tone.frequency.exponentialRampToValueAtTime(end, at + length);
+    volume.gain.setValueAtTime(0.0001, at);
+    volume.gain.exponentialRampToValueAtTime(
+      0.0001 + this.gain * proximity * 0.2,
+      at + 0.025,
+    );
+    volume.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    const filter = roar ? ctx.createBiquadFilter() : undefined;
+    if (filter) {
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(510, at);
+      filter.frequency.exponentialRampToValueAtTime(190, at + length);
+      tone.connect(filter).connect(volume);
+    } else tone.connect(volume);
+    volume.connect(ctx.destination);
+    tone.onended = () => {
+      tone.disconnect();
+      filter?.disconnect();
+      volume.disconnect();
+    };
+    tone.start(at);
+    tone.stop(at + length);
+  }
+
   play(type: string, level = 1, weapon = "rifle") {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== "running" || this.gain * level < 0.008) return;

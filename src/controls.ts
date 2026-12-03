@@ -9,12 +9,14 @@ export class Controls {
   fire = false;
   ads = false;
   wheelSlot = 0;
+  titanZoom = 1;
   constructor(
     private canvas: HTMLCanvasElement,
     private prefs: () => Prefs,
     private active: () => boolean,
     private gameplay: () => boolean,
     private command: (key: string, down: boolean) => void,
+    private titanRole: () => string | undefined,
   ) {
     this.touch = new TouchInput(
       canvas,
@@ -79,6 +81,13 @@ export class Controls {
       (e) => {
         if (this.active() && this.gameplay()) {
           e.preventDefault();
+          if (this.titanRole() && this.titanRole() !== "human") {
+            this.titanZoom = Math.max(
+              0.58,
+              Math.min(1.75, this.titanZoom + Math.sign(e.deltaY) * 0.12),
+            );
+            return;
+          }
           this.wheelSlot = e.deltaY > 0 ? 2 : 1;
         }
       },
@@ -104,6 +113,16 @@ export class Controls {
     this.pitch = Math.max(-1.42, Math.min(1.42, this.pitch - y * factor));
   }
   action(code: string) {
+    const role = this.titanRole();
+    const titanBindings: Record<string, string> = {
+      KeyQ: "titanCannon",
+      KeyE: "titanPulse",
+      KeyR: "titanStomp",
+      KeyF: "titanOverload",
+      KeyV: "camera",
+    };
+    if (role && role !== "human" && titanBindings[code])
+      return titanBindings[code];
     return Object.entries(this.prefs().keys).find(([, v]) => v === code)?.[0];
   }
   lock() {
@@ -134,7 +153,7 @@ export class Controls {
       moveZ: (-Math.sin(this.yaw) * r - Math.cos(this.yaw) * f) / n,
       yaw: this.yaw,
       pitch: this.pitch,
-      sprint: is("sprint"),
+      sprint: is("sprint") || tap("titanCharge"),
       crouch: is("crouch"),
       jump: tap("jump"),
       ascend: is("jump"),
@@ -144,6 +163,10 @@ export class Controls {
       interact: tap("interact"),
       grenade: tap("grenade"),
       suit: tap("suit"),
+      titanCannon: tap("titanCannon"),
+      titanPulse: tap("titanPulse"),
+      titanStomp: tap("titanStomp"),
+      titanOverload: tap("titanOverload"),
       drop: tap("drop"),
       slot: tap("primary") ? 1 : tap("secondary") ? 2 : this.wheelSlot,
     };

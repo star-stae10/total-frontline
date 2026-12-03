@@ -11,6 +11,25 @@ import { MAP, heightAt, moveBody } from "./spatial.js";
 import { openPosition } from "./rules.js";
 
 export function createTanks(battle) {
+  if (battle.titan) {
+    const base = battle.titan.positions.factory;
+    const boss = battle.titan.boss;
+    return Array.from({ length: battle.options.titan.tanks }, (_, index) => {
+      const angle =
+        (index * Math.PI * 2) / Math.max(1, battle.options.titan.tanks);
+      const location = {
+        x: base.x + Math.cos(angle) * 15,
+        z: base.z + Math.sin(angle) * 15,
+      };
+      return createTank(
+        battle,
+        location,
+        `titan-${index}`,
+        "blue",
+        aimYaw(boss.x - location.x, boss.z - location.z),
+      );
+    });
+  }
   if (!battle.options.tanks) return [];
   const tanks = TEAMS.map((team) => {
     const base = MAP.bases[team];
@@ -171,7 +190,8 @@ export function updateTanks(battle, dt) {
   for (const tank of battle.tanks) {
     const depot = battle.points.find((point) => point.id === tank.station);
     if (tank.hp <= 0) {
-      if (tank.siegeWave) continue;
+      if (tank.siegeWave || (battle.titan && !battle.titan.mayReplaceTank()))
+        continue;
       const owner = depot ? depot.owner : tank.team;
       if (!owner || battle.time < tank.respawnAt) continue;
       const position = openPosition(

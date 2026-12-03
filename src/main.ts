@@ -3,6 +3,7 @@ import "./briefing-scene.css";
 import "./siege-briefing.css";
 import "./commander.css";
 import "./siege.css";
+import "./titan.css";
 import { CommanderUI } from "./commander";
 import { View } from "./world.js";
 import { Battle, WEAPONS } from "./sim.js";
@@ -27,6 +28,8 @@ import {
   teamName,
   weapons,
 } from "./preferences";
+import { normalizeTitanOptions } from "./logic/titan.js";
+import { titanChecks, titanNumbers, titanSummary } from "./titan-ui";
 import { drawMap } from "./cartography";
 const root = el("interface"),
   canvas = el("world") as HTMLCanvasElement,
@@ -34,6 +37,7 @@ const root = el("interface"),
 let options = { ...defaults, ...read("setup", defaults) },
   prefs = { ...prefDefaults, ...read("settings", prefDefaults) };
 options.siege = { ...siegeDefaults, ...options.siege };
+options.titan = normalizeTitanOptions(options.titan);
 const savedKeys = prefs.keys;
 prefs.keys = { ...prefDefaults.keys, ...savedKeys };
 for (const action of ["commander", "growth"] as const) {
@@ -85,6 +89,8 @@ let overview = { x: 0, z: 0, height: 1050 };
 let lastOverviewFrame = 0;
 let overviewBlend = 0;
 let siegeEndsAt = 0;
+let titanClose = false;
+let titanShake = 0;
 
 const openingDuration = 12000;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -94,6 +100,7 @@ const controls = new Controls(
   () => screen === "battle",
   () => !over,
   command,
+  () => sim?.titan?.options.role,
 );
 if (controls.touch.enabled && !read("settings", null))
   prefs = {
@@ -151,8 +158,11 @@ function show(s: string) {
       break;
     case "setup":
     case "setup-siege":
+    case "setup-titan":
       root.innerHTML = menu.setup(
-        s === "setup-siege" ? { ...options, mode: "siege" } : options,
+        s === "setup"
+          ? options
+          : { ...options, mode: s === "setup-titan" ? "titan" : "siege" },
       );
       break;
     case "settings":
@@ -171,7 +181,12 @@ function show(s: string) {
     case "opening":
       root.innerHTML = sim.siege
         ? siegeBriefing(sim.options.map, sim.player.team, sim.options.siege)
-        : menu.openingBriefing(sim.options.map, sim.player.team);
+        : menu.openingBriefing(
+            sim.options.map,
+            sim.player.team,
+            sim.titan?.options.role,
+            sim.titan?.options.type,
+          );
       break;
     case "commander":
       commander = new CommanderUI(
@@ -186,6 +201,7 @@ function show(s: string) {
         keyLabel(prefs.keys.commander),
         Boolean(sim.siege),
         sim.growth ? keyLabel(prefs.keys.growth) : "",
+        sim.titan?.options.role,
       );
       lastHud = -1;
       break;
@@ -194,13 +210,14 @@ function show(s: string) {
         sim.options.map,
         sim.player.team,
         Boolean(sim.siege),
+        sim.titan?.options.type,
       );
       break;
     case "pause":
       root.innerHTML = menu.panel(
         "SIMULATION PAUSED",
         "战役暂停",
-        `<p>${sim.layout.name}　·　${teamName(sim.player.team)}　·　已进行 ${clock(sim.elapsed)}</p><div class="pausebuttons">${menu.button("resume", "继续战斗 →", "primary")}${menu.button("commander", "战场指挥官", "secondary")}${menu.button("briefing", "战地简报", "secondary")}${menu.button("settings", "游戏设置", "secondary")}${menu.button("abandon", "结束本局并返回", "secondary")}</div>`,
+        `<p>${sim.layout.name}　·　${teamName(sim.player.team)}　·　已进行 ${clock(sim.elapsed)}</p><div class="pausebuttons">${menu.button("resume", "继续战斗 →", "primary")}${sim.titan ? "" : menu.button("commander", "战场指挥官", "secondary")}${menu.button("briefing", "战地简报", "secondary")}${menu.button("settings", "游戏设置", "secondary")}${menu.button("abandon", "结束本局并返回", "secondary")}</div>`,
         "resume",
       );
       break;
@@ -247,7 +264,20 @@ function show(s: string) {
     case "siege-ending":
       root.innerHTML = `<div class="siege-ending" role="status">${teamName(sim.winner === "blue" ? "red" : "blue")}水晶已粉碎</div>`;
       break;
+    case "titan-ending":
+      root.innerHTML = `<div class="siege-ending" role="status">${esc(sim.titan.boss.name)} ${sim.titan.options.type === "riftback" ? "已倒下" : "已击毁"}</div>`;
+      break;
     case "result": {
+      if (sim.titan) {
+        root.innerHTML = menu.panel(
+          "TITAN WAR",
+          sim.winner === "blue"
+            ? "人类军团获胜"
+            : esc(sim.titan.boss.name) + "获胜",
+          `${titanSummary(sim)}<div class="actions">${menu.button("deploy", "再次部署 →", "primary")}${menu.button("setup-titan", "更换角色或配置", "secondary")}</div>`,
+        );
+        break;
+      }
       const p = sim.player;
       const resultText = sim.siege
         ? sim.winner === "draw"
@@ -299,8 +329,13 @@ function updateDeath() {
     respawnSignature = signature;
   }
   const n = Math.max(0, Math.ceil(sim.player.respawnAt - sim.elapsed));
-  el("cooldown").textContent = n ? "增援抵达　" + n + " 秒" : "增援已就绪";
-  (el("respawnButton") as HTMLButtonElement).disabled = n > 0;
+  el("cooldown").textContent = !choices.length
+    ? "无可用增援"
+    : n
+      ? "增援抵达　" + n + " 秒"
+      : "增援已就绪";
+  (el("respawnButton") as HTMLButtonElement).disabled =
+    n > 0 || !choices.length;
   drawMap(el("deathmap") as HTMLCanvasElement, sim);
 }
 function start() {
@@ -321,8 +356,14 @@ function start() {
     view = new View(canvas);
     applyPrefs();
   }
-  controls.yaw = sim.player.yaw;
-  controls.pitch = 0;
+  controls.yaw =
+    sim.titan?.options.role !== "human" && sim.titan
+      ? sim.titan.boss.yaw
+      : sim.player.yaw;
+  controls.pitch = sim.titan && sim.titan.options.role !== "human" ? -0.14 : 0;
+  controls.titanZoom = 1;
+  titanClose = false;
+  titanShake = 0;
   lastEvent = 0;
   overviewBlend = 0;
   overviewIntel = undefined;
@@ -343,7 +384,7 @@ function enterBattle() {
   controls.lock();
 }
 function enterCommander() {
-  if (!sim || sim.winner || sim.player.hp <= 0) return;
+  if (!sim || sim.titan || sim.winner || sim.player.hp <= 0) return;
   if (screen !== "battle" && screen !== "pause") return;
   overview = { x: 0, z: 0, height: sim.layout.size };
   lastOverviewFrame = 0;
@@ -373,11 +414,11 @@ function finish() {
   const p = sim.player,
     row = {
       date: new Date().toLocaleString("zh-CN"),
-      team: p.team,
+      team: sim.titan?.options.role === "titan" ? "red" : p.team,
       mode: sim.options.mode,
       winner: sim.winner,
       time: sim.elapsed,
-      kills: p.kills,
+      kills: sim.titan?.boss.isPlayer ? sim.titan.stats.infantryKills : p.kills,
       deaths: p.deaths,
       assists: p.assists,
     };
@@ -389,7 +430,7 @@ function finish() {
     assists: 0,
   });
   totals.matches++;
-  totals.kills += p.kills;
+  totals.kills += row.kills;
   totals.deaths += p.deaths;
   totals.assists += p.assists;
   save("totals", totals);
@@ -429,6 +470,10 @@ function command(key: string, down: boolean) {
     return;
   }
   if (key === "camera" && down) {
+    if (sim.titan && sim.titan.options.role !== "human") {
+      titanClose = !titanClose;
+      return;
+    }
     thirdPerson = !thirdPerson;
     notify(thirdPerson ? "第三人称视角" : "第一人称视角");
     return;
@@ -523,6 +568,14 @@ root.addEventListener("click", (e) => {
   const action = b.dataset.act;
   if (!action) return;
   if (action === "growth") return openGrowth();
+  if (
+    screen === "battle" &&
+    sim.titan?.options.role === "titan" &&
+    /^titan(Cannon|Pulse|Stomp|Overload|Charge)$/.test(action)
+  ) {
+    controls.taps.add(action);
+    return;
+  }
   if (action.startsWith("upgrade-")) {
     if (screen === "siege-upgrade" && sim.growth?.choose(action.slice(8))) {
       sound.play("capture", 0.7);
@@ -552,17 +605,20 @@ root.addEventListener("change", (e) => {
   const form = field.form;
   if (
     form?.id !== "setup" ||
-    !["map", "team", "mode", "siege.lanes"].includes(field.name)
+    !["map", "team", "mode", "siege.lanes", "titan.type"].includes(field.name)
   )
     return;
   const values = new FormData(form);
   const map = String(values.get("map"));
   const team = String(values.get("team"));
   const siege = values.get("mode") === "siege";
+  const titan = values.get("mode") === "titan";
   for (const pane of form.querySelectorAll<HTMLFieldSetElement>(
-    "#capture-options, #siege-options",
+    "#capture-options, #siege-options, #titan-options",
   )) {
-    pane.disabled = pane.hidden = (pane.id === "siege-options") !== siege;
+    pane.disabled = pane.hidden =
+      pane.id !==
+      (titan ? "titan-options" : siege ? "siege-options" : "capture-options");
   }
   if (field.name === "siege.lanes") {
     const limit = form.elements.namedItem("siege.maxAlive") as HTMLInputElement;
@@ -570,7 +626,13 @@ root.addEventListener("change", (e) => {
     if (Number(limit.value) > Number(limit.max)) limit.value = limit.max;
   }
   form.dataset.team = team;
-  el("setup-briefing").innerHTML = menu.briefingContent(map, team, siege);
+  form.dataset.mode = String(values.get("mode"));
+  el("setup-briefing").innerHTML = menu.briefingContent(
+    map,
+    team,
+    siege,
+    titan ? String(values.get("titan.type")) : undefined,
+  );
   if (field.name === "map") {
     for (const [i, point] of getMap(map).points.entries()) {
       const label = form.querySelector(`[name="owner${i}"]`)?.parentElement;
@@ -587,6 +649,21 @@ root.addEventListener("submit", (e) => {
     num = (k: string) => Number(d.get(k));
   if (f.id === "setup") {
     const siege = str("mode") === "siege";
+    const titan = str("mode") === "titan";
+    const capture = !siege && !titan;
+    const titanOptions = titan
+      ? normalizeTitanOptions({
+          role: str("titan.role"),
+          type: str("titan.type"),
+          difficulty: str("titan.difficulty"),
+          ...Object.fromEntries(
+            titanNumbers.map(([key]) => [key, num("titan." + key)]),
+          ),
+          ...Object.fromEntries(
+            titanChecks.map(([key]) => [key, d.has("titan." + key)]),
+          ),
+        })
+      : options.titan;
     const config = { ...options.siege };
     if (siege) {
       for (const field of [
@@ -618,20 +695,21 @@ root.addEventListener("submit", (e) => {
       team: str("team"),
       mode: str("mode"),
       siege: config,
-      duration: siege ? options.duration : num("duration"),
+      titan: titanOptions,
+      duration: !capture ? options.duration : num("duration"),
       difficulty: str("difficulty"),
       respawn: num("respawn"),
       weapon: str("weapon"),
-      blue: siege ? options.blue : num("blue"),
-      red: siege ? options.red : num("red"),
+      blue: !capture ? options.blue : num("blue"),
+      red: !capture ? options.red : num("red"),
       seed: num("seed"),
-      owners: siege
+      owners: !capture
         ? options.owners
         : [0, 1, 2, 3, 4].map((i) => str("owner" + i)),
-      overtime: siege ? options.overtime : d.has("overtime"),
+      overtime: !capture ? options.overtime : d.has("overtime"),
       friendlyFire: d.has("friendlyFire"),
       commanderPause: d.has("commanderPause"),
-      tanks: siege ? options.tanks : d.has("tanks"),
+      tanks: !capture ? options.tanks : d.has("tanks"),
       mortar: d.has("mortar"),
     };
     save("setup", options);
@@ -648,6 +726,7 @@ root.addEventListener("submit", (e) => {
       volume: num("volume"),
       sfx: num("sfx"),
       music: num("music"),
+      shake: num("shake"),
       distance: num("distance"),
       scale: num("scale"),
       fps: d.has("fps"),
@@ -673,8 +752,11 @@ function effects() {
   for (const ev of sim.events) {
     if (ev.id <= lastEvent) continue;
     lastEvent = ev.id;
-    const dist = Math.hypot(ev.x - p.x, ev.z - p.z),
-      mine = ev.sourceId === p.id;
+    const observer =
+      sim.titan && sim.titan.options.role !== "human" ? sim.titan.boss : p;
+    const dist = Math.hypot(ev.x - observer.x, ev.z - observer.z),
+      mine =
+        ev.sourceId === (sim.titan?.boss.isPlayer ? sim.titan.boss.id : p.id);
     if (
       [
         "capture",
@@ -692,6 +774,12 @@ function effects() {
         "crystal-exposed",
         "crystal-destroyed",
         "super-unlocked",
+        "titan-site-destroyed",
+        "titan-phase",
+        "titan-event",
+        "titan-reinforcement",
+        "titan-cast",
+        "titan-fall",
       ].includes(ev.type) &&
       ev.text &&
       (ev.type !== "kill" || mine || ev.targetId === p.id || dist < 65)
@@ -705,6 +793,28 @@ function effects() {
     ) {
       feed.push({ text: ev.text, time: now });
       if (feed.length > 4) feed.shift();
+    }
+    if (ev.type.startsWith("titan-") && dist < 125 && sounds < 4) {
+      const proximity = Math.max(0, 1 - dist / 125);
+      sound.titan(
+        ev.type,
+        ev.skill,
+        proximity,
+        sim.titan?.options.type === "riftback",
+      );
+      if (
+        [
+          "titan-impact",
+          "titan-fall",
+          "titan-site-destroyed",
+          "titan-step",
+        ].includes(ev.type)
+      )
+        titanShake = Math.max(
+          titanShake,
+          proximity * (ev.type === "titan-step" ? 0.16 : 0.72),
+        );
+      sounds++;
     }
     if (ev.type === "crystal-destroyed") sound.crystalBreak();
     if (ev.type === "crystal-exposed" || ev.type === "super-unlocked")
@@ -757,6 +867,8 @@ function effects() {
 function markers() {
   const p = sim.player;
   if (!view.project) return;
+  const titanCamera = sim.titan && sim.titan.options.role !== "human";
+  const observer = titanCamera ? sim.titan.boss : p;
   const items = sim.points.map((pt: any) => ({
     ...pt,
     y: heightAt(pt.x, pt.z) + 8,
@@ -786,7 +898,26 @@ function markers() {
       });
     }
   }
-  for (const s of sim.soldiers) {
+  if (sim.titan) {
+    const critical = sim.titan.structures
+      .filter((site: any) => site.core && site.hp > 0)
+      .map((site: any) => ({
+        site,
+        distance: Math.hypot(observer.x - site.x, observer.z - site.z),
+      }))
+      .filter(({ distance }: { distance: number }) => distance < 180)
+      .sort((a: any, b: any) => a.distance - b.distance)
+      .slice(0, 2);
+    for (const { site } of critical)
+      items.push({
+        ...site,
+        y: site.y + site.height * 1.18,
+        owner: site.team,
+        label: site.name,
+        detail: `${Math.ceil((100 * site.hp) / site.maxHp)}%`,
+      });
+  }
+  for (const s of titanCamera ? [] : sim.soldiers) {
     if (
       s !== p &&
       s.hp > 0 &&
@@ -801,7 +932,7 @@ function markers() {
       });
   }
   const air = sim.airSupport;
-  for (const station of air.enabled === false
+  for (const station of titanCamera || air.enabled === false
     ? []
     : [air.helicopter, air.drone]) {
     if (
@@ -816,7 +947,7 @@ function markers() {
         owner: p.team,
       });
   }
-  for (const station of sim.facilities) {
+  for (const station of titanCamera ? [] : sim.facilities) {
     if (
       station.kind === "suit-station" &&
       station.team === p.team &&
@@ -834,7 +965,7 @@ function markers() {
     .map((v: any) => {
       const pos = view.project(v.x, v.y, v.z);
       if (!pos || pos.visible === false) return "";
-      return `<span class="marker" style="left:${pos.x}px;top:${pos.y}px"><b class="${v.owner || ""}">${esc(v.label)}</b>${v.detail ? "<small>" + esc(v.detail) + "</small>" : v.name && v.label !== "▾" ? "<small>" + Math.round(Math.hypot(v.x - p.x, v.z - p.z)) + " m</small>" : ""}</span>`;
+      return `<span class="marker" style="left:${pos.x}px;top:${pos.y}px"><b class="${v.owner || ""}">${esc(v.label)}</b>${v.detail ? "<small>" + esc(v.detail) + "</small>" : v.name && v.label !== "▾" ? "<small>" + Math.round(Math.hypot(v.x - observer.x, v.z - observer.z)) + " m</small>" : ""}</span>`;
     })
     .join("");
 }
@@ -887,7 +1018,7 @@ function frame(now: number) {
       Math.min(1, overviewBlend + (commanding ? delta : -delta)),
     );
   }
-  const ending = screen === "siege-ending";
+  const ending = screen === "siege-ending" || screen === "titan-ending";
   if (ending && now >= siegeEndsAt) {
     finish();
     return;
@@ -896,13 +1027,21 @@ function frame(now: number) {
   if (active && sim) {
     acc += dt;
     while (acc >= 1 / 60) {
-      const input =
-        screen === "battle" && !over
-          ? controls.sample()
-          : commanding && !sim.airSupport.active
+      if (screen === "battle" && !over) {
+        const input = controls.sample();
+        const titanAim =
+          input.titanCannon && sim.titan?.options.role === "titan"
+            ? view.titanAim(sim)
+            : undefined;
+        sim.step(1 / 60, { ...input, titanAim });
+      } else {
+        sim.step(
+          1 / 60,
+          commanding && !sim.airSupport.active
             ? { crouch: sim.player.crouch }
-            : {};
-      sim.step(1 / 60, input);
+            : {},
+        );
+      }
       acc -= 1 / 60;
       if (sim.winner) break;
     }
@@ -912,6 +1051,9 @@ function frame(now: number) {
         siegeEndsAt = now + (reducedMotion.matches ? 850 : 2200);
         overviewBlend = 0;
         show("siege-ending");
+      } else if (sim.titan?.reason === "boss") {
+        siegeEndsAt = now + (reducedMotion.matches ? 850 : 3600);
+        show("titan-ending");
       } else finish();
       return;
     }
@@ -947,13 +1089,26 @@ function frame(now: number) {
     boost.dataset.thrust =
       flight && !thirdPerson ? (air.thrust > 0.7 ? "boost" : "hover") : "";
   }
+  const boss = sim.titan?.boss;
+  const titanOrbit = boss && sim.titan.options.role !== "human";
+  titanShake *= Math.exp(-dt * 5);
+  const shake = reducedMotion.matches
+    ? 0
+    : (Math.sin(now / 31) * titanShake * prefs.shake) / 100;
   const camera = {
-    x: air?.x ?? p.x,
-    y:
-      air?.kind === "suit"
-        ? air.y + 0.49
-        : (air?.y ?? p.y + (t ? 2.85 : p.crouch ? 1.04 : 1.62)),
-    z: air?.z ?? p.z,
+    x: titanOrbit ? boss.x : (air?.x ?? p.x),
+    y: titanOrbit
+      ? boss.y + boss.height * 0.62
+      : shake +
+        (air?.kind === "suit"
+          ? air.y + 0.49
+          : (air?.y ?? p.y + (t ? 2.85 : p.crouch ? 1.04 : 1.62))),
+    z: titanOrbit ? boss.z : (air?.z ?? p.z),
+    titanOrbit: titanOrbit
+      ? boss.height * (titanClose ? 0.55 : 1.05) * controls.titanZoom
+      : null,
+    shake,
+    cameraSites: sim.titan?.structures,
     yaw: assembly
       ? assembly.yaw +
         0.42 +
@@ -964,7 +1119,7 @@ function frame(now: number) {
         : controls.yaw,
     pitch: t ? t.pitch : controls.pitch + (air ? 0 : p.kick || 0),
     air: air?.kind,
-    thirdPerson: thirdPerson || Boolean(assembly),
+    thirdPerson: titanOrbit || thirdPerson || Boolean(assembly),
     assemblingSuit: Boolean(assembly),
     fov: p.ads
       ? prefs.fov / (WEAPONS[p.weapon as keyof typeof WEAPONS]?.zoom || 1.3)
@@ -980,6 +1135,25 @@ function frame(now: number) {
     overview: overviewBlend > 0 ? { ...overview, blend: overviewBlend } : null,
     recon: overviewBlend > 0 ? overviewIntel : undefined,
   };
+  if (ending && boss) {
+    const yaw = boss.yaw + 2.3;
+    view.update(
+      sim,
+      {
+        menu: false,
+        ending: true,
+        fov: 56,
+        x: boss.x,
+        y: boss.y + boss.height * 0.5,
+        z: boss.z,
+        yaw,
+        pitch: -0.14,
+        titanOrbit: boss.height * 1.15,
+      },
+      dt,
+    );
+    return;
+  }
   if (ending) {
     const crystal = sim.siege.crystals[sim.winner === "blue" ? "red" : "blue"];
     const offset = sim.winner === "blue" ? -1 : 1;
@@ -1057,6 +1231,8 @@ function frame(now: number) {
         ? "战衣"
         : keyLabel(prefs.keys.suit);
       if (sim.siege && !sim.options.siege.suit) suitStatus.textContent = "";
+      else if (sim.titan && !sim.titan.suitAvailable())
+        suitStatus.textContent = "";
       else if (assembly) suitStatus.textContent = "霁光战衣 · 正在装配";
       else if (air || t) suitStatus.textContent = "";
       else if (sim.time < sim.suit.readyAt)

@@ -38,6 +38,7 @@ function spatialData() {
     obstacleGrid,
     fields: new Map(),
     siegeFields: new Map(),
+    titanFields: new Map(),
     walkable: new Map(),
   };
   cache.set(MAP, lastData);
@@ -112,12 +113,16 @@ export function groundUnder(x, z, oldY, radius = 0.43) {
 
 export function structureCollision(battle, x, y, z, radius) {
   return (
-    battle.siege?.structures.some(
+    (battle.siege?.structures ?? battle.titan?.structures ?? []).some(
       (site) =>
         site.hp > 0 &&
         y < site.y + site.height &&
         distanceSquared(site, { x, z }) < (site.radius + radius) ** 2,
-    ) ?? false
+    ) ||
+    (battle.titan?.boss?.hp > 0 &&
+      y < battle.titan.boss.y + battle.titan.boss.height &&
+      distanceSquared(battle.titan.boss, { x, z }) <
+        (battle.titan.boss.radius + radius) ** 2)
   );
 }
 
@@ -354,7 +359,12 @@ function neighbors(cell, visit) {
 
 function routeField(goal, vehicle, siegeFormation) {
   const data = spatialData();
-  const fields = siegeFormation ? data.siegeFields : data.fields;
+  const fields =
+    siegeFormation === "titan"
+      ? data.titanFields
+      : siegeFormation
+        ? data.siegeFields
+        : data.fields;
   const gx = toGrid(goal.x);
   const gz = toGrid(goal.z);
   const key = `${gx}/${gz}/${vehicle}`;

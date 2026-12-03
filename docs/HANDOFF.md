@@ -16,3 +16,9 @@
 - 专项复验为 `node tests/siege-campaign.mjs` 和 `node tests/siege-browser.mjs`。前者包括双地图无人默认胜负、小规模和大规模限时压力场景，后者用独立的 Playwright 浏览器验证真实 WebGL 和操作流程。
 - 水晶战指挥复用机动、小队选择、跟随与支援；路线推进由 AI 自主分配，不通过占领据点类命令控制。
 - 最终实测数据见 PERFORMANCE.md。独立 Chromium 已走通碎晶结算、重开和切回原模式。实操用 iab 与实机移动端性能仍待验证。
+
+## 2026-12-03 巨兽战争
+
+- 主菜单进入「巨兽战争」，可选择人类、泰坦-01 或观战。使用 `node tests/titan-core.test.js`、`node tests/titan-campaign.mjs city 2026` 与 `node tests/titan-browser.mjs` 分别验证模拟、默认无人对局和独立浏览器入口。
+- 新机体优先扩展 `src/logic/titan-data.js` 的类型数据和 `src/art/titan-model.js` 的建模接口。地图容纳巨兽的关键接口是 `titan-layout.js` 与 `titan-navigation.js`。
+- 可继续实测两张图中不同战前规模下的游戏手感、近距离遮挡及移动端长局性能。

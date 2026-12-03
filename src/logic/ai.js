@@ -23,6 +23,7 @@ import {
   moveBody,
   passable,
   waypoint,
+  structureHit,
 } from "./spatial.js";
 import { driveTank, enterTank } from "./vehicles.js";
 import { isStructure, structureAimHeight } from "./siege.js";
@@ -322,10 +323,110 @@ function findCover(soldier, target) {
   return candidate;
 }
 
+function thinkTitan(battle, soldier, body, tank) {
+  const war = battle.titan;
+  const boss = war.boss;
+  if (!tank && soldier.index % 6 === 1) {
+    const vehicle = battle.tanks.find(
+      (candidate) =>
+        candidate.hp > 0 &&
+        !candidate.driverId &&
+        distanceSquared(soldier, candidate) < 48 ** 2,
+    );
+    if (vehicle) {
+      if (!enterTank(battle, soldier, vehicle)) {
+        soldier.target = null;
+        soldier.navGoal = waypoint(body, vehicle, false, "titan");
+      }
+      return;
+    }
+  }
+  const aim = war.aimPoint(soldier.index % 7 === 0 ? "head" : "core");
+  const distance = Math.sqrt(distanceSquared(body, boss));
+  const sight = tank
+    ? 144
+    : Math.min(115, WEAPONS[soldier.weapon]?.range ?? 85);
+  const origin = {
+    x: body.x,
+    z: body.z,
+    y: body.y + (tank ? 2.2 : eyeHeight(soldier)),
+  };
+  const dx = aim.x - origin.x,
+    dy = aim.y - origin.y,
+    dz = aim.z - origin.z;
+  const range = Math.hypot(dx, dy, dz) || 1;
+  const direction = { x: dx / range, y: dy / range, z: dz / range };
+  const visible =
+    boss.hp > 0 &&
+    range < sight &&
+    lineOfSight(origin, aim) &&
+    !war.structures.some(
+      (site) => structureHit(origin, direction, site, range) < range - 0.5,
+    );
+  if (visible && soldier.target !== boss) soldier.fireAt = battle.time + 0.25;
+  soldier.target = visible ? boss : null;
+  soldier.titanAim = aim;
+  const danger = boss.activeSkill === "stomp" || boss.activeSkill === "pulse";
+  const safeRange = danger
+    ? war.skillRadius(boss.activeSkill) + 4
+    : boss.radius + 12;
+  const spacing = Math.max(
+    safeRange + 3,
+    tank ? 62 : 27 + (soldier.index % 5) * 5,
+  );
+  if (
+    visible &&
+    distance > safeRange &&
+    distance < (tank ? 110 : sight * 0.87) &&
+    (!tank || tank.ammo > 0)
+  ) {
+    soldier.navGoal = null;
+    return;
+  }
+  if (tank && tank.ammo === 0) {
+    soldier.navGoal = waypoint(body, tank.home, true, "titan");
+    return;
+  }
+  if (
+    soldier.navGoal &&
+    distanceSquared(body, soldier.navGoal) > 2 ** 2 &&
+    soldier.titanRouteAt > battle.time &&
+    (!danger || soldier.titanEvading)
+  )
+    return;
+  soldier.titanRouteAt = battle.time + (danger ? 0.65 : 1.55);
+  soldier.titanEvading = danger;
+  const angle = Math.atan2(body.z - boss.z, body.x - boss.x);
+  const sector = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+  const centerX = Math.round(boss.x / 20) * 20;
+  const centerZ = Math.round(boss.z / 20) * 20;
+  const spread = ((soldier.index % 9) - 4) * 0.16;
+  for (const turn of [spread, spread + 0.45, spread - 0.62, 1.35, -1.35]) {
+    const x = boss.x + Math.cos(angle + turn) * spacing;
+    const z = boss.z + Math.sin(angle + turn) * spacing;
+    if (!passable(x, z, tank ? 2.25 : 0.5, heightAt(x, z), Boolean(tank)))
+      continue;
+    if (distance < 75 && clearMove(body.x, body.z, x, z, Boolean(tank))) {
+      soldier.navGoal = { x, z };
+      return;
+    }
+  }
+  const ring = tank ? 60 : 40;
+  const goal = {
+    x: centerX + Math.cos(sector) * ring,
+    z: centerZ + Math.sin(sector) * ring,
+  };
+  soldier.navGoal = waypoint(body, goal, Boolean(tank), "titan");
+}
+
 function think(battle, soldier, body, tank) {
   const skill = AI[battle.options.difficulty];
   soldier.decisionAt =
     battle.time + skill.thought * (0.84 + battle.random() * 0.4);
+  if (battle.titan) {
+    thinkTitan(battle, soldier, body, tank);
+    return;
+  }
   const previousTarget = soldier.target;
   soldier.target = enemyWithinSight(battle, soldier, body, tank);
   const command = battle.commander.goalFor(soldier);
@@ -401,6 +502,7 @@ function checkRecovery(battle, soldier, body, moving) {
     const oneLane = battle.siege?.lanes.length === 1;
     const siege = battle.siege?.mission(soldier, body, vehicle);
     const goal =
+      battle.titan?.boss ??
       command?.point ??
       siege?.goal ??
       soldier.order?.point ??
@@ -412,7 +514,7 @@ function checkRecovery(battle, soldier, body, moving) {
     const z = body.z + dz * 7;
     soldier.navGoal = clearMove(body.x, body.z, x, z, vehicle)
       ? { x, z }
-      : waypoint(body, goal, vehicle, oneLane);
+      : waypoint(body, goal, vehicle, battle.titan ? "titan" : oneLane);
     soldier.decisionAt = battle.time + 0.95;
   }
   soldier.progressPosition = { x: body.x, z: body.z };
@@ -436,16 +538,25 @@ export function updateAI(battle, soldier, dt) {
   const dz = goal ? goal.z - body.z : 0;
   const distance = Math.hypot(dx, dz);
   const engaged = target && battle.time >= soldier.fireAt;
+  const titanAim = target?.kind === "titan" && soldier.titanAim;
   if (tank) {
     const aim = target
       ? {
-          yaw: aimYaw(target.x - tank.x, target.z - tank.z),
+          yaw: aimYaw(
+            (titanAim || target).x - tank.x,
+            (titanAim || target).z - tank.z,
+          ),
           pitch: Math.atan2(
-            (isStructure(target)
-              ? structureAimHeight(target)
-              : target.y + (target.kind ? 0 : 1.05)) -
+            (titanAim
+              ? titanAim.y
+              : isStructure(target)
+                ? structureAimHeight(target)
+                : target.y + (target.kind ? 0 : 1.05)) -
               (tank.y + 2.2),
-            Math.hypot(target.x - tank.x, target.z - tank.z),
+            Math.hypot(
+              (titanAim || target).x - tank.x,
+              (titanAim || target).z - tank.z,
+            ),
           ),
         }
       : { yaw: tank.yaw, pitch: 0 };
@@ -480,6 +591,7 @@ export function updateAI(battle, soldier, dt) {
       if (
         point ||
         soldier.siegeLane ||
+        battle.titan ||
         distanceSquared(soldier, MAP.bases[soldier.team]) < 18 ** 2
       )
         battle.resupply(soldier, false);
@@ -492,7 +604,7 @@ export function updateAI(battle, soldier, dt) {
       (!soldier.siegeAssault &&
         soldier.index % 3 === 1 &&
         distanceSquared(target, soldier) > 25 ** 2);
-    face(soldier, target);
+    face(soldier, titanAim ? { ...titanAim, kind: "aim" } : target);
     if (engaged) {
       const range = distanceSquared(target, soldier);
       const grenadier = soldier.index % 3 === 2 || !("deaths" in target);
@@ -529,15 +641,20 @@ export function updateAI(battle, soldier, dt) {
       battle.options.mode === "conquest" &&
       role === "attack" &&
       battle.time >= 60;
-    const approach = target
-      ? closeFight
-        ? 0.42
-        : soldier.siegeAssault
-          ? 1
-          : orderedAttack
-            ? 0.92
-            : skill.approach
-      : 1;
+    const evading =
+      battle.titan &&
+      (battle.titan.boss.activeSkill === "stomp" ||
+        battle.titan.boss.activeSkill === "pulse");
+    const approach =
+      target && !evading
+        ? closeFight
+          ? 0.42
+          : soldier.siegeAssault
+            ? 1
+            : orderedAttack
+              ? 0.92
+              : skill.approach
+        : 1;
     const speed =
       (soldier.crouch ? 5.1 : 7.1) * approach * (role === "defend" ? 0.89 : 1);
     const pace = Math.min(distance, speed * dt);
