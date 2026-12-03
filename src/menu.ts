@@ -61,16 +61,8 @@ export function briefingContent(map: string, team: string, siege = false) {
   return `<header class="briefing-head"><h3>${esc(title)}</h3><span>${esc(role)}</span></header>${briefingScene(map, team)}<p>${esc(setting)}</p><p>${esc(reason)}</p><p class="briefing-order">${esc(order)}</p>`;
 }
 
-export function openingBriefing(map: string, team: string, siege = false) {
-  const { title, incident, role, opening, order } = siege
-    ? {
-        title: "水晶攻防战",
-        incident: "两座基地水晶为沿线防御塔供能。双方援军即将分路进入战场。",
-        role: teamName(team),
-        opening: "跟随己方士兵推进。集中攻破一条路线，为进攻敌方基地打开通道。",
-        order: "守住己方基地，摧毁敌方水晶。",
-      }
-    : briefingFor(map, team);
+export function openingBriefing(map: string, team: string) {
+  const { title, incident, role, opening, order } = briefingFor(map, team);
   return `<section class="opening-view" data-phase="0">
     ${briefingScene(map, team)}
     <div class="opening-briefing" id="opening-briefing">

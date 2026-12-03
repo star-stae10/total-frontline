@@ -1,5 +1,6 @@
 import "./style.css";
 import "./briefing-scene.css";
+import "./siege-briefing.css";
 import "./commander.css";
 import "./siege.css";
 import { CommanderUI } from "./commander";
@@ -11,6 +12,7 @@ import { SUIT } from "./logic/suit.js";
 import { suitPaintId } from "./suit-paint.js";
 import { Controls } from "./controls";
 import { Sound } from "./sound";
+import { siegeBriefing } from "./siege-briefing";
 import { hud, refreshHud, flags, el, scoreboard } from "./hud";
 import * as menu from "./menu";
 import {
@@ -116,7 +118,11 @@ function updateMusic() {
     : screen === "battle" || (screen === "commander" && !sim?.paused)
       ? "battle"
       : screen === "opening" || screen === "opening-ready"
-        ? "briefing"
+        ? sim?.siege
+          ? screen === "opening"
+            ? "siege-briefing"
+            : "off"
+          : "briefing"
         : "off";
   sound.setMusic(scene, (prefs.volume * prefs.music) / 10000);
 }
@@ -163,11 +169,9 @@ function show(s: string) {
       root.innerHTML = menu.history(read("history", []), read("totals", {}));
       break;
     case "opening":
-      root.innerHTML = menu.openingBriefing(
-        sim.options.map,
-        sim.player.team,
-        Boolean(sim.siege),
-      );
+      root.innerHTML = sim.siege
+        ? siegeBriefing(sim.options.map, sim.player.team, sim.options.siege)
+        : menu.openingBriefing(sim.options.map, sim.player.team);
       break;
     case "commander":
       commander = new CommanderUI(
@@ -849,7 +853,10 @@ function frame(now: number) {
     const phase = String(
       Math.max(
         0,
-        Math.min(2, Math.floor((openingDuration - remaining) / 4000)),
+        Math.min(
+          2,
+          Math.floor((openingDuration - remaining) / (openingDuration / 3)),
+        ),
       ),
     );
     const opening = root.querySelector<HTMLElement>(".opening-view")!;
@@ -862,6 +869,7 @@ function frame(now: number) {
       if (controls.touch.enabled) enterBattle();
       else {
         screen = "opening-ready";
+        updateMusic();
         const button =
           opening.querySelector<HTMLButtonElement>(".opening-skip")!;
         button.dataset.act = "enter-opening";

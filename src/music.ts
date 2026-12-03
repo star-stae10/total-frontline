@@ -1,4 +1,4 @@
-export type MusicScene = "off" | "briefing" | "battle";
+export type MusicScene = "off" | "briefing" | "siege-briefing" | "battle";
 
 const progression = [
   [38, 57, 62, 65],
@@ -21,6 +21,13 @@ const melody = [
   [67, 64, 61, 0],
 ];
 
+// Eight half-second beats per scene: dispatch, breach, and crystal.
+const siegeMotif = [
+  [50, 57, 62, 65, 0, 62, 57, 60],
+  [55, 58, 62, 67, 65, 62, 70, 69],
+  [62, 65, 69, 74, 72, 69, 77, 0],
+];
+
 export class Music {
   private bus: GainNode;
   private timer: number | undefined;
@@ -37,9 +44,16 @@ export class Music {
 
   set(scene: MusicScene, level: number) {
     if (scene === this.scene && level === this.level) return;
+    const now = this.ctx.currentTime;
+    if (
+      scene !== this.scene &&
+      [scene, this.scene].includes("siege-briefing")
+    ) {
+      this.beat = 0;
+      this.nextBeat = now + 0.03;
+    }
     this.scene = scene;
     this.level = level;
-    const now = this.ctx.currentTime;
     const active = scene !== "off" && level > 0;
     this.bus.gain.cancelScheduledValues(now);
     this.bus.gain.setTargetAtTime(active ? level : 0, now, 0.09);
@@ -59,11 +73,30 @@ export class Music {
     if (this.nextBeat < now) this.nextBeat = now + 0.02;
     while (this.nextBeat < now + 0.15) {
       const combat = this.scene === "battle";
-      const beatLength = combat ? 0.56 : 0.69;
-      this.playBeat(this.nextBeat, beatLength, combat);
+      const siege = this.scene === "siege-briefing";
+      const beatLength = siege ? 0.5 : combat ? 0.56 : 0.69;
+      if (siege) this.playSiegeBeat(this.nextBeat);
+      else this.playBeat(this.nextBeat, beatLength, combat);
       this.nextBeat += beatLength;
-      this.beat = (this.beat + 1) % (progression.length * 4);
+      this.beat = siege
+        ? (this.beat + 1) % (siegeMotif.length * 8)
+        : (this.beat + 1) % (progression.length * 4);
     }
+  }
+
+  private playSiegeBeat(at: number) {
+    const chapter = Math.floor(this.beat / 8);
+    const step = this.beat % 8;
+    const pitch = siegeMotif[chapter][step];
+    if (pitch) this.note(at + 0.04, pitch, 0.42, 0.075, "triangle", 0.035);
+    if (step % 2 === 0 && (chapter !== 2 || step < 6))
+      this.note(at, chapter === 1 ? 43 : 38, 0.36, 0.13, "sine", 0.008, 30);
+    if (step === 0) {
+      for (const pad of chapter === 1 ? [55, 58, 62] : [50, 57, 65])
+        this.note(at, pad, 1.6, 0.026, "sine", 0.25);
+    }
+    if (chapter === 2 && step === 6)
+      this.note(at, 86, 0.66, 0.052, "sine", 0.016, 74);
   }
 
   private playBeat(at: number, length: number, combat: boolean) {

@@ -91,8 +91,28 @@ try {
     await field(`siege.${name}`).setChecked(value);
   await field("respawn").fill("1");
   await page.locator("#setup button.primary").click();
-  await deploy();
-  console.log("PASS deployed the selected City/Red siege");
+  await screen("opening");
+  const intro = page.locator(".siege-intro");
+  const caption = (phase) =>
+    intro.locator(`.opening-line[data-line="${phase}"]:visible`);
+  await caption(0).getByText("每 3 秒", { exact: false }).waitFor();
+  assert.equal(
+    await intro.locator(".siege-intro-route").count(),
+    numbers.lanes,
+  );
+  assert.equal(await intro.getAttribute("data-team"), "red");
+  await caption(1).getByText("集中推塔", { exact: true }).waitFor();
+  await caption(2).getByText("保护屏障就会解除", { exact: false }).waitFor();
+  await intro.locator(".siege-intro-shield").waitFor({ state: "attached" });
+  await screen("opening-ready");
+  assert.equal(await page.evaluate(() => window.frontline.sim.tick), 0);
+  await action("enter-opening").click();
+  await screen("battle");
+  await page.waitForFunction(() => document.pointerLockElement?.id === "world");
+  assert.equal(await intro.count(), 0);
+  console.log(
+    "PASS three briefing scenes, frozen simulation and City/Red deployment",
+  );
 
   assert.deepEqual(
     await page.evaluate(() => {
@@ -414,6 +434,8 @@ try {
   await field("red").fill("2");
   await field("blue").fill("2");
   await page.locator("#setup button.primary").click();
+  await screen("opening");
+  assert.equal(await intro.count(), 0);
   await deploy();
   await page.waitForFunction(() => {
     const { sim, view } = window.frontline;
